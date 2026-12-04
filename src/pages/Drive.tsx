@@ -253,6 +253,11 @@ export default function Drive() {
     }).select("id").single();
     if (data) tripIdRef.current = data.id;
     toast.success("Cursă pornită");
+    // Shared ride: this driver went live while others in the room were already live (they are the 2nd+ member)
+    const liveOthers = others.filter((o) => o.is_driving && Date.now() - new Date(o.last_update).getTime() < 120_000).length;
+    if (data && liveOthers >= 1) {
+      window.__lovableEvents?.track?.("project.shared_ride_started", { live_members: liveOthers + 1 });
+    }
   };
 
   const stopDrive = async () => {

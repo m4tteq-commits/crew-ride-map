@@ -1,6 +1,26 @@
 {
   "schema_version": 1,
   "events": {
+    "project.shared_ride_started": {
+      "event_schema_version": 1,
+      "description": "A driver started a trip while at least one other room member was already live on the map, making it a shared ride.",
+      "privacy": {
+        "contains_pii": false,
+        "purpose": "product_analytics"
+      },
+      "properties_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "live_members": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "live_members"
+        ],
+        "type": "object"
+      }
+    },
     "project.stop_order_applied": {
       "event_schema_version": 1,
       "description": "A driver applied the AI-recommended stop order for the whole room.",
