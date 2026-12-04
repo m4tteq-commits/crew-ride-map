@@ -62,3 +62,23 @@ export function generateRoomCode(): string {
   const n = Math.floor(Math.random() * 90 + 10);
   return `${a}-${b}-${n}`;
 }
+
+const KEY_PENDING = "dt_pending_room";
+export function setPendingRoom(code: string | null) {
+  if (code) localStorage.setItem(KEY_PENDING, code);
+  else localStorage.removeItem(KEY_PENDING);
+}
+export function takePendingRoom(): string | null {
+  const c = localStorage.getItem(KEY_PENDING);
+  localStorage.removeItem(KEY_PENDING);
+  return c;
+}
+
+export function getPref<T>(key: string, fallback: T): T {
+  const v = localStorage.getItem(`dt_pref_${key}`);
+  if (v == null) return fallback;
+  try { return JSON.parse(v) as T; } catch { return fallback; }
+}
+export function setPref<T>(key: string, value: T) {
+  localStorage.setItem(`dt_pref_${key}`, JSON.stringify(value));
+}

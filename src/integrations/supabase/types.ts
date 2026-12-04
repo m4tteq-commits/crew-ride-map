@@ -16,10 +16,12 @@ export type Database = {
     Tables: {
       members: {
         Row: {
+          accuracy_m: number | null
           color: string
           created_at: string
           device_id: string
           heading: number | null
+          hide_speed: boolean
           id: string
           is_driving: boolean
           last_update: string
@@ -31,10 +33,12 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          accuracy_m?: number | null
           color: string
           created_at?: string
           device_id: string
           heading?: number | null
+          hide_speed?: boolean
           id?: string
           is_driving?: boolean
           last_update?: string
@@ -45,10 +49,12 @@ export type Database = {
           speed_kmh?: number | null
         }
         Update: {
+          accuracy_m?: number | null
           color?: string
           created_at?: string
           device_id?: string
           heading?: number | null
+          hide_speed?: boolean
           id?: string
           is_driving?: boolean
           last_update?: string

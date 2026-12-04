@@ -3,7 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card } from "@/components/ui/card";
-import { COLORS, getProfile, saveProfile } from "@/lib/device";
+import { COLORS, getProfile, saveProfile, takePendingRoom } from "@/lib/device";
 import { Gauge } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -16,7 +16,8 @@ export default function Setup() {
   const submit = () => {
     if (!nickname.trim()) return;
     saveProfile(nickname.trim(), color);
-    navigate("/rooms");
+    const pending = takePendingRoom();
+    navigate(pending ? `/drive/${pending}` : "/rooms");
   };
 
   return (

@@ -50,3 +50,56 @@ export function formatEta(seconds: number): string {
   if (h > 0) return `${h}h ${m}m`;
   return `${Math.max(1, m)} min`;
 }
+
+// ---------- GPS precision helpers ----------
+
+/** Readings with worse accuracy than this (metres) are ignored. */
+export const MAX_ACCURACY_M = 30;
+/** Below this speed we show 0 (GPS jitter while parked). */
+export const STATIONARY_KMH = 3;
+/** Fastest plausible speed between two points; faster = GPS jump. */
+export const MAX_PLAUSIBLE_KMH = 300;
+
+export interface RawFix {
+  lat: number;
+  lng: number;
+  accuracy: number | null;
+  timestamp: number;
+}
+
+/** True when a fix is good enough to use, given the last accepted fix. */
+export function isPlausibleFix(fix: RawFix, prev: RawFix | null): boolean {
+  if (fix.accuracy != null && fix.accuracy > MAX_ACCURACY_M) return false;
+  if (!prev) return true;
+  const dt = (fix.timestamp - prev.timestamp) / 1000;
+  if (dt <= 0) return false;
+  const kmh = (haversineMeters(prev.lat, prev.lng, fix.lat, fix.lng) / dt) * 3.6;
+  return kmh <= MAX_PLAUSIBLE_KMH;
+}
+
+/** Moving average over the last readings, clamped to 0 when stationary. */
+export function smoothSpeed(history: number[], next: number, window = 4): { value: number; history: number[] } {
+  const h = [...history, next].slice(-window);
+  const avg = h.reduce((a, b) => a + b, 0) / h.length;
+  return { value: avg < STATIONARY_KMH ? 0 : avg, history: h };
+}
+
+/** How often (ms) to push our position: rarer when stopped, often when fast. */
+export function writeIntervalMs(kmh: number): number {
+  if (kmh < STATIONARY_KMH) return 5000;
+  if (kmh < 50) return 2000;
+  return 1500;
+}
+
+/** Whether a route should be refetched: moved ≥ 200 m or 30 s passed. */
+export function shouldRefetchRoute(
+  last: { lat: number; lng: number; at: number } | undefined,
+  now: { lat: number; lng: number; at: number },
+): boolean {
+  if (!last) return true;
+  if (now.at - last.at >= 30000) return true;
+  return haversineMeters(last.lat, last.lng, now.lat, now.lng) >= 200;
+}
+
+export const ARRIVED_RADIUS_M = 100;
+export const AUTO_STOP_IDLE_MS = 10 * 60 * 1000;

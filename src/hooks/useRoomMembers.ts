@@ -13,6 +13,8 @@ export interface Member {
   heading: number | null;
   is_driving: boolean;
   last_update: string;
+  accuracy_m?: number | null;
+  hide_speed?: boolean;
 }
 
 export function useRoomMembers(roomId: string | null) {

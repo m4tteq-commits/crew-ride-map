@@ -1,0 +1,57 @@
+import { useEffect, useRef } from "react";
+import { toast } from "sonner";
+import type { Member } from "@/hooks/useRoomMembers";
+import { haversineMeters, ARRIVED_RADIUS_M } from "@/lib/geo";
+
+const SIGNAL_LOST_MS = 60_000;
+
+/** Shows in-app toasts when friends start driving, arrive or lose signal. */
+export function useRoomNotifications(
+  members: Member[],
+  selfDeviceId: string,
+  destination: { lat: number; lng: number } | null,
+) {
+  const prevDriving = useRef<Record<string, boolean>>({});
+  const arrived = useRef<Set<string>>(new Set());
+  const lost = useRef<Set<string>>(new Set());
+  const initialized = useRef(false);
+  const membersRef = useRef(members);
+  membersRef.current = members;
+
+  useEffect(() => { arrived.current = new Set(); }, [destination?.lat, destination?.lng]);
+
+  useEffect(() => {
+    const others = members.filter((m) => m.device_id !== selfDeviceId);
+    if (!initialized.current) {
+      if (members.length === 0) return;
+      others.forEach((m) => { prevDriving.current[m.id] = m.is_driving; });
+      initialized.current = true;
+      return;
+    }
+    others.forEach((m) => {
+      if (m.is_driving && !prevDriving.current[m.id]) toast(`🚗 ${m.nickname} a pornit la drum`);
+      prevDriving.current[m.id] = m.is_driving;
+      if (m.is_driving) lost.current.delete(m.id);
+      if (destination && m.lat != null && m.lng != null && !arrived.current.has(m.id)) {
+        if (haversineMeters(m.lat, m.lng, destination.lat, destination.lng) <= ARRIVED_RADIUS_M) {
+          arrived.current.add(m.id);
+          toast.success(`🏁 ${m.nickname} a ajuns la destinație`);
+        }
+      }
+    });
+  }, [members, selfDeviceId, destination]);
+
+  // Signal-lost check
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      membersRef.current.forEach((m) => {
+        if (m.device_id === selfDeviceId || !m.is_driving || lost.current.has(m.id)) return;
+        if (Date.now() - new Date(m.last_update).getTime() > SIGNAL_LOST_MS) {
+          lost.current.add(m.id);
+          toast.warning(`📡 ${m.nickname} a pierdut semnalul`);
+        }
+      });
+    }, 15000);
+    return () => window.clearInterval(id);
+  }, [selfDeviceId]);
+}

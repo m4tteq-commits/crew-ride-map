@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import { Geolocation } from "@capacitor/geolocation";
 import { Capacitor } from "@capacitor/core";
-import { haversineMeters } from "@/lib/geo";
+import { haversineMeters, isPlausibleFix, smoothSpeed, RawFix } from "@/lib/geo";
 
 export interface GeoSample {
   lat: number;
   lng: number;
   speedKmh: number;
   heading: number | null;
+  accuracy: number | null;
   timestamp: number;
 }
 
@@ -26,6 +27,8 @@ export function useGeolocation({ enabled, onSample }: Options) {
   const [error, setError] = useState<string | null>(null);
   const lastRef = useRef<GeoSample | null>(null);
   const watchIdRef = useRef<string | number | null>(null);
+  const lastFixRef = useRef<RawFix | null>(null);
+  const speedHistRef = useRef<number[]>([]);
   const isNative = Capacitor.isNativePlatform();
 
   useEffect(() => {
@@ -33,24 +36,27 @@ export function useGeolocation({ enabled, onSample }: Options) {
 
     let cancelled = false;
 
-    const handle = (lat: number, lng: number, gpsSpeed: number | null, heading: number | null) => {
+    const handle = (lat: number, lng: number, gpsSpeed: number | null, heading: number | null, accuracy: number | null) => {
       const now = Date.now();
-      let speedKmh = 0;
+      const fix: RawFix = { lat, lng, accuracy, timestamp: now };
+      // Drop imprecise readings and impossible jumps
+      if (!isPlausibleFix(fix, lastFixRef.current)) return;
+
+      let raw = 0;
       if (gpsSpeed != null && gpsSpeed >= 0 && Number.isFinite(gpsSpeed)) {
-        speedKmh = gpsSpeed * 3.6;
+        raw = gpsSpeed * 3.6;
       } else if (lastRef.current) {
         const dt = (now - lastRef.current.timestamp) / 1000;
-        if (dt > 0.1) {
-          const d = haversineMeters(lastRef.current.lat, lastRef.current.lng, lat, lng);
-          speedKmh = (d / dt) * 3.6;
-        }
+        if (dt > 0.1) raw = (haversineMeters(lastRef.current.lat, lastRef.current.lng, lat, lng) / dt) * 3.6;
       }
-      // Clamp absurd values
-      if (!Number.isFinite(speedKmh) || speedKmh < 0) speedKmh = 0;
-      if (speedKmh > 400) speedKmh = 0;
+      if (!Number.isFinite(raw) || raw < 0) raw = 0;
+      const sm = smoothSpeed(speedHistRef.current, raw);
+      speedHistRef.current = sm.history;
+      lastFixRef.current = fix;
 
-      const next: GeoSample = { lat, lng, speedKmh, heading, timestamp: now };
+      const next: GeoSample = { lat, lng, speedKmh: sm.value, heading, accuracy, timestamp: now };
       lastRef.current = next;
+      setError(null);
       setSample(next);
       onSample?.(next);
     };
@@ -60,7 +66,7 @@ export function useGeolocation({ enabled, onSample }: Options) {
         if (isNative) {
           const perm = await Geolocation.requestPermissions();
           if (perm.location !== "granted") {
-            setError("Permisiunea de locație a fost refuzată.");
+            setError("DENIED");
             return;
           }
           const id = await Geolocation.watchPosition(
@@ -69,7 +75,7 @@ export function useGeolocation({ enabled, onSample }: Options) {
               if (cancelled) return;
               if (err) { setError(err.message); return; }
               if (!pos) return;
-              handle(pos.coords.latitude, pos.coords.longitude, pos.coords.speed ?? null, pos.coords.heading ?? null);
+              handle(pos.coords.latitude, pos.coords.longitude, pos.coords.speed ?? null, pos.coords.heading ?? null, pos.coords.accuracy ?? null);
             }
           );
           watchIdRef.current = id;
@@ -81,9 +87,9 @@ export function useGeolocation({ enabled, onSample }: Options) {
           const id = navigator.geolocation.watchPosition(
             (pos) => {
               if (cancelled) return;
-              handle(pos.coords.latitude, pos.coords.longitude, pos.coords.speed ?? null, pos.coords.heading ?? null);
+              handle(pos.coords.latitude, pos.coords.longitude, pos.coords.speed ?? null, pos.coords.heading ?? null, pos.coords.accuracy ?? null);
             },
-            (err) => setError(err.message),
+            (err) => setError(err.code === 1 ? "DENIED" : err.message),
             { enableHighAccuracy: true, maximumAge: 1000, timeout: 10000 }
           );
           watchIdRef.current = id;
@@ -104,6 +110,8 @@ export function useGeolocation({ enabled, onSample }: Options) {
       }
       watchIdRef.current = null;
       lastRef.current = null;
+      lastFixRef.current = null;
+      speedHistRef.current = [];
     };
   }, [enabled, isNative, onSample]);
 

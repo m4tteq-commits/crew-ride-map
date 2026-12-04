@@ -1,7 +1,15 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import mapboxgl from "mapbox-gl";
 import "mapbox-gl/dist/mapbox-gl.css";
 import { Member } from "@/hooks/useRoomMembers";
+import { shouldRefetchRoute, speedLevel } from "@/lib/geo";
+
+export type MapStyleKey = "dark" | "satellite" | "navigation";
+const STYLES: Record<MapStyleKey, string> = {
+  dark: "mapbox://styles/mapbox/dark-v11",
+  satellite: "mapbox://styles/mapbox/satellite-streets-v12",
+  navigation: "mapbox://styles/mapbox/navigation-night-v1",
+};
 
 interface Destination {
   lat: number;
@@ -24,15 +32,21 @@ interface Props {
   onMapReady?: (map: mapboxgl.Map) => void;
   onLongPress?: (lat: number, lng: number) => void;
   onRoutesUpdate?: (routes: RouteInfo[]) => void;
+  mapStyle?: MapStyleKey;
+  tilted?: boolean;
 }
 
-export function LiveMap({ token, members, selfDeviceId, followSelf, destination, onMapReady, onLongPress, onRoutesUpdate }: Props) {
+export function LiveMap({ token, members, selfDeviceId, followSelf, destination, onMapReady, onLongPress, onRoutesUpdate, mapStyle = "dark", tilted = false }: Props) {
   const onRoutesUpdateRef = useRef(onRoutesUpdate);
   onRoutesUpdateRef.current = onRoutesUpdate;
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<mapboxgl.Map | null>(null);
   const markersRef = useRef<Record<string, mapboxgl.Marker>>({});
   const destMarkerRef = useRef<mapboxgl.Marker | null>(null);
+  const animRef = useRef<Record<string, { from: [number, number]; to: [number, number]; start: number }>>({});
+  const rafRef = useRef<number | null>(null);
+  const routeCacheRef = useRef<Record<string, { lat: number; lng: number; at: number; feature: any; info: RouteInfo; destKey: string }>>({});
+  const [styleTick, setStyleTick] = useState(0);
   const onLongPressRef = useRef(onLongPress);
   onLongPressRef.current = onLongPress;
 
@@ -42,15 +56,15 @@ export function LiveMap({ token, members, selfDeviceId, followSelf, destination,
     mapboxgl.accessToken = token;
     const map = new mapboxgl.Map({
       container: containerRef.current,
-      style: "mapbox://styles/mapbox/dark-v11",
+      style: STYLES[mapStyle],
       center: [26.1025, 44.4268],
       zoom: 12,
       attributionControl: false,
     });
     mapRef.current = map;
 
-    map.on("load", () => {
-      // Routes source/layer
+    map.on("style.load", () => {
+      if (map.getSource("routes")) return;
       map.addSource("routes", {
         type: "geojson",
         data: { type: "FeatureCollection", features: [] },
@@ -66,8 +80,9 @@ export function LiveMap({ token, members, selfDeviceId, followSelf, destination,
           "line-opacity": 0.85,
         },
       });
-      onMapReady?.(map);
+      setStyleTick((t) => t + 1);
     });
+    map.on("load", () => onMapReady?.(map));
 
     // Long-press detection (touch + mouse)
     let pressTimer: number | null = null;
@@ -95,6 +110,7 @@ export function LiveMap({ token, members, selfDeviceId, followSelf, destination,
 
     return () => {
       cancelPress();
+      if (rafRef.current) cancelAnimationFrame(rafRef.current);
       Object.values(markersRef.current).forEach((m) => m.remove());
       markersRef.current = {};
       destMarkerRef.current?.remove();
@@ -120,10 +136,12 @@ export function LiveMap({ token, members, selfDeviceId, followSelf, destination,
         const el = document.createElement("div");
         el.className = "driver-pin";
         el.innerHTML = `
-          <div class="driver-pin-dot" style="color:${m.color};background:${m.color}"></div>
+          ${m.device_id === selfDeviceId ? '<div class="driver-pin-pulse" style="background:' + m.color + '"></div>' : ""}
+          <div class="driver-pin-arrow" data-arrow style="border-bottom-color:${m.color}"></div>
+          <div class="driver-pin-dot" data-dot style="color:${m.color};background:${m.color}"></div>
           <div class="driver-pin-label">
             <span class="driver-pin-name">${escapeHtml(m.nickname)}</span>
-            <span class="driver-pin-speed"> · <span data-speed>0</span> km/h</span>
+            <span class="driver-pin-speed" data-speed-wrap> · <span data-speed>0</span> km/h</span>
           </div>
         `;
         marker = new mapboxgl.Marker({ element: el, anchor: "bottom" })
@@ -131,12 +149,23 @@ export function LiveMap({ token, members, selfDeviceId, followSelf, destination,
           .addTo(map);
         markersRef.current[m.id] = marker;
       } else {
-        marker.setLngLat([m.lng, m.lat]);
+        const cur = marker.getLngLat();
+        if (cur.lng !== m.lng || cur.lat !== m.lat) {
+          animRef.current[m.id] = { from: [cur.lng, cur.lat], to: [m.lng, m.lat], start: performance.now() };
+        }
       }
 
       const el = marker.getElement();
       const speedEl = el.querySelector("[data-speed]");
-      if (speedEl) speedEl.textContent = String(Math.round(m.speed_kmh ?? 0));
+      if (speedEl) speedEl.textContent = m.hide_speed ? "—" : String(Math.round(m.speed_kmh ?? 0));
+      const wrap = el.querySelector<HTMLElement>("[data-speed-wrap]");
+      if (wrap) wrap.dataset.level = m.hide_speed ? "idle" : speedLevel(m.speed_kmh);
+      const arrow = el.querySelector<HTMLElement>("[data-arrow]");
+      if (arrow) {
+        const moving = m.is_driving && m.heading != null && (m.speed_kmh ?? 0) >= 3;
+        arrow.style.visibility = moving ? "visible" : "hidden";
+        if (moving) arrow.style.transform = `rotate(${m.heading}deg)`;
+      }
       el.style.opacity = m.is_driving ? "1" : "0.45";
     });
 
@@ -147,6 +176,21 @@ export function LiveMap({ token, members, selfDeviceId, followSelf, destination,
       }
     });
 
+    // Smoothly animate markers to new positions
+    if (!rafRef.current && Object.keys(animRef.current).length) {
+      const step = (t: number) => {
+        let active = false;
+        for (const [id, a] of Object.entries(animRef.current)) {
+          const mk = markersRef.current[id];
+          const k = Math.min(1, (t - a.start) / 1200);
+          if (mk) mk.setLngLat([a.from[0] + (a.to[0] - a.from[0]) * k, a.from[1] + (a.to[1] - a.from[1]) * k]);
+          if (k >= 1) delete animRef.current[id]; else active = true;
+        }
+        rafRef.current = active ? requestAnimationFrame(step) : null;
+      };
+      rafRef.current = requestAnimationFrame(step);
+    }
+
     if (followSelf) {
       const me = members.find((m) => m.device_id === selfDeviceId);
       if (me?.lat != null && me?.lng != null) {
@@ -154,6 +198,20 @@ export function LiveMap({ token, members, selfDeviceId, followSelf, destination,
       }
     }
   }, [members, followSelf, selfDeviceId]);
+
+  // Map style switch
+  const firstStyle = useRef(true);
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    if (firstStyle.current) { firstStyle.current = false; return; }
+    map.setStyle(STYLES[mapStyle]);
+  }, [mapStyle]);
+
+  // 3D tilt while driving
+  useEffect(() => {
+    mapRef.current?.easeTo({ pitch: tilted ? 55 : 0, duration: 800 });
+  }, [tilted]);
 
   // Destination marker
   useEffect(() => {
@@ -200,28 +258,27 @@ export function LiveMap({ token, members, selfDeviceId, followSelf, destination,
         (m) => m.is_driving && m.lat != null && m.lng != null
       );
 
+      const destKey = `${destination.lat},${destination.lng}`;
+      const now = Date.now();
       const results = await Promise.all(
         drivers.map(async (m) => {
+          const cached = routeCacheRef.current[m.id];
+          if (cached && cached.destKey === destKey &&
+              !shouldRefetchRoute(cached, { lat: m.lat!, lng: m.lng!, at: now })) {
+            return { feature: cached.feature, info: cached.info };
+          }
           try {
             const url = `https://api.mapbox.com/directions/v5/mapbox/driving/${m.lng},${m.lat};${destination.lng},${destination.lat}?geometries=geojson&overview=full&access_token=${token}`;
             const res = await fetch(url);
             const data = await res.json();
             const route = data.routes?.[0];
             if (!route) return null;
-            return {
-              feature: {
-                type: "Feature" as const,
-                properties: { color: m.color },
-                geometry: route.geometry,
-              },
-              info: {
-                memberId: m.id,
-                distanceM: route.distance as number,
-                durationS: route.duration as number,
-              } as RouteInfo,
-            };
+            const feature = { type: "Feature" as const, properties: { color: m.color }, geometry: route.geometry };
+            const info: RouteInfo = { memberId: m.id, distanceM: route.distance, durationS: route.duration };
+            routeCacheRef.current[m.id] = { lat: m.lat!, lng: m.lng!, at: now, feature, info, destKey };
+            return { feature, info };
           } catch {
-            return null;
+            return cached ? { feature: cached.feature, info: cached.info } : null;
           }
         })
       );
@@ -235,8 +292,7 @@ export function LiveMap({ token, members, selfDeviceId, followSelf, destination,
       onRoutesUpdateRef.current?.(valid.map((r) => r.info));
     };
 
-    if (map.isStyleLoaded()) updateRoutes();
-    else map.once("load", updateRoutes);
+    if (map.getSource("routes")) updateRoutes();
 
     return () => { cancelled = true; };
     // Re-fetch when destination changes or driver positions change meaningfully (every ~10s via members updates)
@@ -244,10 +300,12 @@ export function LiveMap({ token, members, selfDeviceId, followSelf, destination,
   }, [
     destination?.lat,
     destination?.lng,
+    styleTick,
     // Include a coarse signature of driver positions to avoid spamming Directions API
     members
       .filter((m) => m.is_driving)
       .map((m) => `${m.id}:${m.lat?.toFixed(3)}:${m.lng?.toFixed(3)}`)
+      .concat(String(Math.floor(Date.now() / 30000)))
       .join("|"),
   ]);
 

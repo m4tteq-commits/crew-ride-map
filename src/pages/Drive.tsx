@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
-import { getDeviceId, getMapboxToken, getProfile } from "@/lib/device";
+import { getDeviceId, getMapboxToken, getProfile, getPref, setPref, setPendingRoom } from "@/lib/device";
 import { useGeolocation, GeoSample } from "@/hooks/useGeolocation";
 import { useRoomMembers } from "@/hooks/useRoomMembers";
 import { useRoom } from "@/hooks/useRoom";
@@ -11,10 +11,14 @@ import { SpeedBadge } from "@/components/SpeedBadge";
 import { DestinationDialog } from "@/components/DestinationDialog";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { ArrowLeft, Crosshair, Users, Play, Square, Copy, MapPin, Flag } from "lucide-react";
+import { ArrowLeft, Crosshair, Users, Play, Square, Copy, MapPin, Flag, Share2, Layers, WifiOff, ChevronDown, ChevronUp, EyeOff, Eye, Bell, LocateOff, Box } from "lucide-react";
 import { toast } from "sonner";
-import { haversineMeters, formatDistance, formatEta } from "@/lib/geo";
-import type { RouteInfo } from "@/components/LiveMap";
+import { haversineMeters, formatDistance, formatEta, writeIntervalMs, ARRIVED_RADIUS_M, AUTO_STOP_IDLE_MS, STATIONARY_KMH } from "@/lib/geo";
+import type { RouteInfo, MapStyleKey } from "@/components/LiveMap";
+import { useWakeLock } from "@/hooks/useWakeLock";
+import { useOnline } from "@/hooks/useOnline";
+import { useRoomNotifications } from "@/hooks/useRoomNotifications";
+import { DriveSettingsDialog } from "@/components/DriveSettingsDialog";
 import mapboxgl from "mapbox-gl";
 
 export default function Drive() {
@@ -31,6 +35,13 @@ export default function Drive() {
   const [destDialogOpen, setDestDialogOpen] = useState(false);
   const [routes, setRoutes] = useState<RouteInfo[]>([]);
   const mapRef = useRef<mapboxgl.Map | null>(null);
+  const [mapStyle, setMapStyle] = useState<MapStyleKey>(getPref("mapStyle", "dark"));
+  const [tilted, setTilted] = useState<boolean>(getPref("tilted", false));
+  const [sheetOpen, setSheetOpen] = useState(true);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [hideSpeed, setHideSpeed] = useState<boolean>(getPref("hideSpeed", false));
+  const [speedLimit, setSpeedLimit] = useState<number | null>(getPref("speedLimit", null));
+  const online = useOnline();
 
   const room = useRoom(roomId);
   const destination = room?.dest_lat != null && room?.dest_lng != null
@@ -51,6 +62,7 @@ export default function Drive() {
   // Resolve room + ensure member row exists
   useEffect(() => {
     if (!code || !profile.nickname) {
+      if (code) setPendingRoom(code);
       navigate("/", { replace: true });
       return;
     }
@@ -62,6 +74,12 @@ export default function Drive() {
         return;
       }
       setRoomId(room.id);
+      // Clean up members idle for over an hour
+      await supabase.from("members").delete()
+        .eq("room_id", room.id)
+        .eq("is_driving", false)
+        .lt("last_update", new Date(Date.now() - 3600_000).toISOString())
+        .neq("device_id", deviceId);
       // Upsert member
       const { data: existing } = await supabase
         .from("members")
@@ -90,8 +108,36 @@ export default function Drive() {
 
   // Receive geolocation samples; throttle DB writes
   const lastWriteRef = useRef<number>(0);
+  const pointBufferRef = useRef<{ trip_id: string; lat: number; lng: number; speed_kmh: number }[]>([]);
+  const lastMoveRef = useRef<number>(Date.now());
+  const overLimitRef = useRef(false);
+  const hideSpeedRef = useRef(hideSpeed);
+  hideSpeedRef.current = hideSpeed;
+  const speedLimitRef = useRef(speedLimit);
+  speedLimitRef.current = speedLimit;
+
+  const flushPoints = useCallback(async () => {
+    const batch = pointBufferRef.current;
+    if (batch.length === 0) return;
+    pointBufferRef.current = [];
+    const { error } = await supabase.from("trip_points").insert(batch);
+    if (error) pointBufferRef.current = [...batch, ...pointBufferRef.current]; // retry later
+  }, []);
+
   const onSample = useCallback(async (s: GeoSample) => {
     if (!memberId) return;
+
+    if (s.speedKmh >= STATIONARY_KMH) lastMoveRef.current = Date.now();
+
+    // Speed alert
+    const limit = speedLimitRef.current;
+    if (limit) {
+      if (s.speedKmh > limit && !overLimitRef.current) {
+        overLimitRef.current = true;
+        toast.warning(`Ai depășit ${limit} km/h`);
+        navigator.vibrate?.([200, 100, 200]);
+      } else if (s.speedKmh < limit - 5) overLimitRef.current = false;
+    }
 
     // Trip tracking
     if (tripIdRef.current) {
@@ -104,31 +150,37 @@ export default function Drive() {
       if (s.speedKmh > tripMaxRef.current) tripMaxRef.current = s.speedKmh;
       tripSumRef.current += s.speedKmh;
       tripCountRef.current += 1;
-      // Persist trip point (best-effort, no await needed for UI)
-      supabase.from("trip_points").insert({
-        trip_id: tripIdRef.current,
-        lat: s.lat,
-        lng: s.lng,
-        speed_kmh: s.speedKmh,
-      });
+      pointBufferRef.current.push({ trip_id: tripIdRef.current, lat: s.lat, lng: s.lng, speed_kmh: s.speedKmh });
     }
 
-    // Throttle realtime write to ~1 every 1.5s
+    // Adaptive write interval: rarer when stopped
     const now = Date.now();
-    if (now - lastWriteRef.current < 1500) return;
+    if (now - lastWriteRef.current < writeIntervalMs(s.speedKmh)) return;
+    if (!navigator.onLine) return;
     lastWriteRef.current = now;
 
     await supabase.from("members").update({
       lat: s.lat,
       lng: s.lng,
-      speed_kmh: s.speedKmh,
+      speed_kmh: hideSpeedRef.current ? null : s.speedKmh,
+      hide_speed: hideSpeedRef.current,
       heading: s.heading,
+      accuracy_m: s.accuracy,
       is_driving: true,
       last_update: new Date().toISOString(),
     }).eq("id", memberId);
   }, [memberId]);
 
-  useGeolocation({ enabled: isDriving && !!memberId, onSample });
+  // Flush trip points every 10s while driving
+  useEffect(() => {
+    if (!isDriving) return;
+    const id = window.setInterval(flushPoints, 10000);
+    return () => window.clearInterval(id);
+  }, [isDriving, flushPoints]);
+
+  useWakeLock(isDriving);
+
+  const { error: geoError } = useGeolocation({ enabled: isDriving && !!memberId, onSample });
 
   // Mark inactive on stop / unmount
   useEffect(() => {
@@ -153,6 +205,8 @@ export default function Drive() {
     tripSumRef.current = 0;
     tripCountRef.current = 0;
     lastPointRef.current = null;
+    lastMoveRef.current = Date.now();
+    pointBufferRef.current = [];
     const { data } = await supabase.from("trips").insert({
       device_id: deviceId,
       nickname: profile.nickname,
@@ -163,6 +217,7 @@ export default function Drive() {
 
   const stopDrive = async () => {
     setIsDriving(false);
+    await flushPoints();
     if (memberId) {
       await supabase.from("members").update({ is_driving: false }).eq("id", memberId);
     }
@@ -180,6 +235,48 @@ export default function Drive() {
     }
     toast.success("Cursă oprită și salvată");
   };
+
+  // Auto-stop after 10 minutes without movement
+  useEffect(() => {
+    if (!isDriving) return;
+    const id = window.setInterval(() => {
+      if (Date.now() - lastMoveRef.current > AUTO_STOP_IDLE_MS) {
+        toast.info("Cursa s-a oprit automat după 10 minute fără mișcare");
+        stopDriveRef.current?.();
+      }
+    }, 30000);
+    return () => window.clearInterval(id);
+  }, [isDriving]);
+  const stopDriveRef = useRef<() => void>();
+  stopDriveRef.current = stopDrive;
+
+  useRoomNotifications(members, deviceId, destination);
+
+  const focusMember = (m: typeof members[number]) => {
+    const map = mapRef.current;
+    if (!map || m.lat == null || m.lng == null) return;
+    setFollowSelf(m.device_id === deviceId);
+    map.flyTo({ center: [m.lng, m.lat], zoom: 15, duration: 800 });
+  };
+
+  const shareRoom = async () => {
+    if (!code) return;
+    const url = `${window.location.origin}/drive/${code}`;
+    if (navigator.share) {
+      try { await navigator.share({ title: "Drive Together", text: `Intră în camera ${code}`, url }); return; } catch { /* cancelled */ }
+    }
+    await navigator.clipboard.writeText(url);
+    toast.success("Link copiat");
+  };
+
+  const cycleStyle = () => {
+    const order: MapStyleKey[] = ["dark", "navigation", "satellite"];
+    const next = order[(order.indexOf(mapStyle) + 1) % order.length];
+    setMapStyle(next); setPref("mapStyle", next);
+    toast(next === "dark" ? "Hartă întunecată" : next === "navigation" ? "Hartă navigație" : "Hartă satelit");
+  };
+
+  const toggleTilt = () => { setTilted(!tilted); setPref("tilted", !tilted); };
 
   const fitAll = () => {
     const map = mapRef.current;
@@ -254,7 +351,24 @@ export default function Drive() {
         onMapReady={(m) => { mapRef.current = m; }}
         onLongPress={handleLongPress}
         onRoutesUpdate={setRoutes}
+        mapStyle={mapStyle}
+        tilted={tilted && isDriving}
       />
+
+      {(!online || geoError) && (
+        <div className="pointer-events-none absolute inset-x-0 top-0 z-10 flex justify-center safe-top">
+          <div className="mt-3 flex max-w-[70%] items-center gap-2 rounded-full bg-destructive px-3 py-1.5 text-xs font-semibold text-destructive-foreground shadow-card">
+            {!online ? <WifiOff className="h-3.5 w-3.5 shrink-0" /> : <LocateOff className="h-3.5 w-3.5 shrink-0" />}
+            <span>
+              {!online
+                ? "Fără conexiune — reîncercăm automat"
+                : geoError === "DENIED"
+                  ? "Locația e blocată. Activeaz-o din setările browserului / telefonului."
+                  : "Semnal GPS slab"}
+            </span>
+          </div>
+        </div>
+      )}
 
       {/* Top bar */}
       <div className="pointer-events-none absolute inset-x-0 top-0 safe-top">
@@ -266,8 +380,17 @@ export default function Drive() {
             <Button size="icon" variant="secondary" onClick={centerSelf} className="rounded-full shadow-card">
               <Crosshair className="h-4 w-4" />
             </Button>
-            <Button size="icon" variant="secondary" onClick={fitAll} className="rounded-full shadow-card">
+            <Button size="icon" variant="secondary" onClick={fitAll} className="rounded-full shadow-card" aria-label="Vezi tot grupul">
               <Users className="h-4 w-4" />
+            </Button>
+            <Button size="icon" variant="secondary" onClick={cycleStyle} className="rounded-full shadow-card" aria-label="Schimbă stilul hărții">
+              <Layers className="h-4 w-4" />
+            </Button>
+            <Button size="icon" variant={tilted ? "default" : "secondary"} onClick={toggleTilt} className="rounded-full shadow-card" aria-label="Vedere 3D la condus">
+              <Box className="h-4 w-4" />
+            </Button>
+            <Button size="icon" variant="secondary" onClick={() => setSettingsOpen(true)} className="rounded-full shadow-card" aria-label="Setări cursă">
+              <Bell className="h-4 w-4" />
             </Button>
             <Button
               size="icon"
@@ -284,7 +407,14 @@ export default function Drive() {
 
       {/* Bottom card */}
       <div className="absolute inset-x-0 bottom-0 safe-bottom">
-        <Card className="mx-3 mb-3 bg-card/95 p-4 shadow-card backdrop-blur">
+        <Card className="mx-3 mb-3 bg-card/95 p-4 shadow-card backdrop-blur animate-in slide-in-from-bottom-4">
+          <button
+            onClick={() => setSheetOpen(!sheetOpen)}
+            className="-mt-2 mb-2 flex w-full justify-center text-muted-foreground"
+            aria-label={sheetOpen ? "Restrânge lista" : "Extinde lista"}
+          >
+            {sheetOpen ? <ChevronDown className="h-4 w-4" /> : <ChevronUp className="h-4 w-4" />}
+          </button>
           <div className="mb-3 flex items-center justify-between gap-2">
             <div className="min-w-0">
               <button
@@ -295,6 +425,14 @@ export default function Drive() {
                 {code}
                 <Copy className="h-3 w-3 opacity-60" />
               </button>
+              <button
+                onClick={shareRoom}
+                className="mb-1 ml-1.5 inline-flex items-center gap-1 rounded-full bg-secondary/60 px-2.5 py-1 text-xs font-semibold hover:bg-secondary"
+                aria-label="Trimite link"
+              >
+                <Share2 className="h-3 w-3" /> Link
+              </button>
+              {hideSpeed && <EyeOff className="mb-1 ml-1.5 inline h-3.5 w-3.5 text-muted-foreground" aria-label="Viteza ta e ascunsă" />}
               <p className="truncate text-sm font-semibold">
                 {members.length} în cameră · {others.filter(o => o.is_driving).length + (isDriving ? 1 : 0)} conduc
               </p>
@@ -310,7 +448,7 @@ export default function Drive() {
             )}
           </div>
 
-          {destination && (
+          {sheetOpen && destination && (
             <button
               onClick={() => setDestDialogOpen(true)}
               className="mb-3 flex w-full items-center gap-2 rounded-lg bg-primary/15 px-3 py-2 text-left text-sm"
@@ -323,7 +461,7 @@ export default function Drive() {
             </button>
           )}
 
-          <div className="max-h-32 space-y-2 overflow-y-auto">
+          {sheetOpen && <div className="max-h-48 space-y-2 overflow-y-auto">
             {sortedMembers.length === 0 && (
               <p className="text-center text-sm text-muted-foreground">Niciun membru încă</p>
             )}
@@ -332,7 +470,7 @@ export default function Drive() {
               const dist = route ? route.distanceM : distanceToDest(m);
               const eta = route?.durationS;
               return (
-                <div key={m.id} className="flex items-center justify-between gap-3 rounded-lg bg-secondary/40 px-3 py-2">
+                <button key={m.id} onClick={() => focusMember(m)} className="flex w-full items-center justify-between gap-3 rounded-lg bg-secondary/40 px-3 py-2 text-left transition hover:bg-secondary/70">
                   <div className="flex min-w-0 flex-1 items-center gap-2">
                     <span
                       className="h-3 w-3 shrink-0 rounded-full"
@@ -352,11 +490,18 @@ export default function Drive() {
                       </span>
                     )}
                   </div>
-                  <SpeedBadge kmh={m.speed_kmh ?? 0} size="sm" />
-                </div>
+                  <div className="flex shrink-0 flex-col items-end">
+                    {m.hide_speed ? (
+                      <span className="text-sm text-muted-foreground">—</span>
+                    ) : (
+                      <SpeedBadge kmh={m.speed_kmh ?? 0} size="sm" />
+                    )}
+                    <span className="text-[10px] text-muted-foreground">{ago(m.last_update)}</span>
+                  </div>
+                </button>
               );
             })}
-          </div>
+          </div>}
         </Card>
       </div>
 
@@ -369,6 +514,23 @@ export default function Drive() {
         onPick={(lat, lng, label) => setDestination(lat, lng, label)}
         onClear={clearDestination}
       />
+
+      <DriveSettingsDialog
+        open={settingsOpen}
+        onOpenChange={setSettingsOpen}
+        hideSpeed={hideSpeed}
+        onHideSpeedChange={(v) => { setHideSpeed(v); setPref("hideSpeed", v); }}
+        speedLimit={speedLimit}
+        onSpeedLimitChange={(v) => { setSpeedLimit(v); setPref("speedLimit", v); }}
+      />
     </div>
   );
+}
+
+function ago(iso: string) {
+  const s = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 1000));
+  if (s < 10) return "acum";
+  if (s < 60) return `acum ${s}s`;
+  if (s < 3600) return `acum ${Math.floor(s / 60)} min`;
+  return `acum ${Math.floor(s / 3600)} h`;
 }
