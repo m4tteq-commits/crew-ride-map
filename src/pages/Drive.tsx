@@ -108,41 +108,24 @@ export default function Drive() {
       return;
     }
     (async () => {
-      const { data: room } = await supabase.from("rooms").select("id").eq("code", code).maybeSingle();
-      if (!room) {
+      const { data: joined, error: joinError } = await supabase.rpc("join_room", {
+        _code: code, _device_id: deviceId, _nickname: profile.nickname, _color: profile.color,
+      });
+      if (joinError?.code === "42501") {
+        toast.error("Nu poți intra în această cameră. Organizatorul te-a scos.");
+        navigate("/rooms", { replace: true });
+        return;
+      }
+      const row = joined?.[0];
+      if (!row) {
         toast.error("Camera nu mai există");
         navigate("/rooms", { replace: true });
         return;
       }
-      setRoomId(room.id);
+      setRoomId(row.room_id);
+      setMemberId(row.member_id);
       // Clean up members idle for over an hour
-      await supabase.rpc("cleanup_stale_members", { _room_id: room.id });
-      // Upsert member
-      const { data: existing } = await supabase
-        .from("members")
-        .select("id")
-        .eq("room_id", room.id)
-        .eq("device_id", deviceId)
-        .maybeSingle();
-      if (existing) {
-        setMemberId(existing.id);
-        await supabase.from("members").update({
-          nickname: profile.nickname,
-          color: profile.color,
-        }).eq("id", existing.id);
-      } else {
-        const { data: created } = await supabase.from("members").insert({
-          room_id: room.id,
-          device_id: deviceId,
-          nickname: profile.nickname,
-          color: profile.color,
-        }).select("id").single();
-        if (created) setMemberId(created.id);
-        else {
-          toast.error("Nu poți intra în această cameră. Organizatorul te-a scos.");
-          navigate("/rooms", { replace: true });
-        }
-      }
+      await supabase.rpc("cleanup_stale_members", { _room_id: row.room_id });
     })();
   }, [code, deviceId, navigate, profile.nickname, profile.color]);
 

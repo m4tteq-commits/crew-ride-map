@@ -41,7 +41,7 @@ export default function Rooms() {
     if (!c) return;
     setLoading(true);
     try {
-      const { data } = await supabase.from("rooms").select("code").eq("code", c).maybeSingle();
+      const { data } = await supabase.rpc("room_exists", { _code: c });
       if (!data) {
         toast.error("Cameră inexistentă");
         return;

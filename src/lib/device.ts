@@ -57,10 +57,13 @@ export function setMapboxToken(token: string) {
 const WORDS_A = ["BLUE", "RED", "GOLD", "FAST", "WILD", "NEON", "MOON", "STAR"];
 const WORDS_B = ["FOX", "BEAR", "WOLF", "HAWK", "LYNX", "PUMA", "OWL", "SHARK"];
 export function generateRoomCode(): string {
-  const a = WORDS_A[Math.floor(Math.random() * WORDS_A.length)];
-  const b = WORDS_B[Math.floor(Math.random() * WORDS_B.length)];
-  const n = Math.floor(Math.random() * 90 + 10);
-  return `${a}-${b}-${n}`;
+  // Cryptographically random suffix so codes can't be guessed.
+  const bytes = crypto.getRandomValues(new Uint8Array(8));
+  const alphabet = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+  const a = WORDS_A[bytes[0] % WORDS_A.length];
+  const b = WORDS_B[bytes[1] % WORDS_B.length];
+  const suffix = Array.from(bytes.slice(2), (x) => alphabet[x % alphabet.length]).join("");
+  return `${a}-${b}-${suffix}`;
 }
 
 const KEY_PENDING = "dt_pending_room";

@@ -37,10 +37,13 @@ export function VoiceMessagePlayer({ message, blob, disabled = false }: { messag
         if (!objectUrl.current) objectUrl.current = URL.createObjectURL(blob);
         element.src = objectUrl.current;
       } else if (message?.audio_path) {
-        const { data, error } = await supabase.storage.from("voice-messages").createSignedUrl(message.audio_path, 120);
+        // Download with the current session so room membership is checked on every playback (no reusable link).
+        const { data, error } = await supabase.storage.from("voice-messages").download(message.audio_path);
         if (attempt !== request.current) return;
         if (error || !data) throw error ?? new Error("Missing audio");
-        element.src = data.signedUrl;
+        if (objectUrl.current) URL.revokeObjectURL(objectUrl.current);
+        objectUrl.current = URL.createObjectURL(data);
+        element.src = objectUrl.current;
       } else return;
       document.dispatchEvent(new CustomEvent("voice-playback-start", { detail: element }));
       await element.play();

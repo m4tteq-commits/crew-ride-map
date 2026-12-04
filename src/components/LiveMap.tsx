@@ -165,9 +165,9 @@ export function LiveMap({ token, now, cameraPadding, members, selfDeviceId, foll
         const el = document.createElement("div");
         el.className = "driver-pin";
         el.innerHTML = `
-          ${m.device_id === selfDeviceId ? '<div class="driver-pin-pulse" style="background:' + m.color + '"></div>' : ""}
-          <div class="driver-pin-arrow" data-arrow style="border-bottom-color:${m.color}"></div>
-          <div class="driver-pin-dot" data-dot style="color:${m.color};background:${m.color}"></div>
+          ${m.device_id === selfDeviceId ? '<div class="driver-pin-pulse" style="background:' + safeColor(m.color) + '"></div>' : ""}
+          <div class="driver-pin-arrow" data-arrow style="border-bottom-color:${safeColor(m.color)}"></div>
+          <div class="driver-pin-dot" data-dot style="color:${safeColor(m.color)};background:${safeColor(m.color)}"></div>
           <div class="driver-pin-bubble" data-bubble hidden></div>
           <div class="driver-pin-label">
             <span class="driver-pin-name">${escapeHtml(m.nickname)}</span>
@@ -398,6 +398,10 @@ export function LiveMap({ token, now, cameraPadding, members, selfDeviceId, foll
   ]);
 
   return <div ref={containerRef} className="absolute inset-0" />;
+}
+
+function safeColor(c: string) {
+  return /^#[0-9a-fA-F]{6}$/.test(c) ? c : "#888888";
 }
 
 function escapeHtml(s: string) {

@@ -64,6 +64,13 @@
       "when": 1796423888564,
       "tag": "0008_room_organizer",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796424488104,
+      "tag": "0009_room_access_hardening",
+      "breakpoints": true
     }
   ]
 }

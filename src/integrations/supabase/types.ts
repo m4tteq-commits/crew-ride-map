@@ -295,7 +295,20 @@ export type Database = {
     Functions: {
       cleanup_stale_members: { Args: { _room_id: string }; Returns: undefined }
       is_banned: { Args: { _room_id: string }; Returns: boolean }
+      join_room: {
+        Args: {
+          _code: string
+          _color: string
+          _device_id: string
+          _nickname: string
+        }
+        Returns: {
+          member_id: string
+          room_id: string
+        }[]
+      }
       remove_room_member: { Args: { _member_id: string }; Returns: undefined }
+      room_exists: { Args: { _code: string }; Returns: boolean }
       user_room_ids: { Args: Record<PropertyKey, never>; Returns: string[] }
       weekly_leaderboard: {
         Args: { _room_id: string }
