@@ -44,3 +44,33 @@ describe("shouldRefetchRoute", () => {
     expect(shouldRefetchRoute(last, { ...last, at: 31000 })).toBe(true);
   });
 });
+
+import { convertSpeed, formatDistanceUnit, approximateCoord } from "./geo";
+
+describe("configurable precision", () => {
+  it("accepts a 45 m reading when the limit is raised to 50 m", () => {
+    expect(isPlausibleFix({ ...base, accuracy: 45 }, null, 50)).toBe(true);
+  });
+  it("uses a custom stationary threshold", () => {
+    expect(smoothSpeed([], 4, 1, 5).value).toBe(0);
+    expect(smoothSpeed([], 6, 1, 5).value).toBe(6);
+  });
+  it("smoothing off uses only the latest reading", () => {
+    expect(smoothSpeed([100, 100], 50, 1).value).toBe(50);
+  });
+  it("fixed write interval overrides the adaptive one", () => {
+    expect(writeIntervalMs(100, 10000)).toBe(10000);
+  });
+});
+
+describe("units & privacy", () => {
+  it("converts km/h to mph", () => {
+    expect(Math.round(convertSpeed(100, "mph"))).toBe(62);
+  });
+  it("formats miles", () => {
+    expect(formatDistanceUnit(1609.344, "mph")).toBe("1.00 mi");
+  });
+  it("approximates coordinates to ~500 m", () => {
+    expect(approximateCoord(44.4268)).toBeCloseTo(44.425, 6);
+  });
+});

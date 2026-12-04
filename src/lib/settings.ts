@@ -1,0 +1,92 @@
+// App-wide settings, stored per device in localStorage.
+import { useEffect, useState } from "react";
+import { getPref, setPref } from "@/lib/device";
+
+export type PrecisionMode = "battery" | "balanced" | "max";
+export type Smoothing = "off" | "light" | "strong";
+
+export interface AppSettings {
+  // Precision
+  precisionMode: PrecisionMode;
+  maxAccuracyM: number;
+  smoothing: Smoothing;
+  stationaryKmh: number;
+  writeIntervalS: number | null; // null = automatic by speed
+  // Map
+  units: "kmh" | "mph";
+  rotateWithHeading: boolean;
+  followSelfDefault: boolean;
+  showOthersRoutes: boolean;
+  // Trip
+  autoStopMin: number | null; // null = never
+  arrivalRadiusM: number;
+  keepScreenOn: boolean;
+  saveHistory: boolean;
+  // Alerts
+  alertSound: boolean;
+  alertVibrate: boolean;
+  notifyMessages: boolean;
+  notifyRouteChanges: boolean;
+  notifyArrivals: boolean;
+  notifyDriverStarted: boolean;
+  // Privacy
+  approxLocation: boolean;
+  hideWhenStopped: boolean;
+}
+
+export const DEFAULT_SETTINGS: AppSettings = {
+  precisionMode: "balanced",
+  maxAccuracyM: 30,
+  smoothing: "light",
+  stationaryKmh: 3,
+  writeIntervalS: null,
+  units: "kmh",
+  rotateWithHeading: false,
+  followSelfDefault: true,
+  showOthersRoutes: true,
+  autoStopMin: 10,
+  arrivalRadiusM: 100,
+  keepScreenOn: true,
+  saveHistory: true,
+  alertSound: false,
+  alertVibrate: true,
+  notifyMessages: true,
+  notifyRouteChanges: true,
+  notifyArrivals: true,
+  notifyDriverStarted: true,
+  approxLocation: false,
+  hideWhenStopped: false,
+};
+
+const EVT = "dt-settings-change";
+
+export function getSettings(): AppSettings {
+  return { ...DEFAULT_SETTINGS, ...getPref<Partial<AppSettings>>("settings", {}) };
+}
+
+export function saveSettings(s: AppSettings) {
+  setPref("settings", s);
+  window.dispatchEvent(new Event(EVT));
+}
+
+export function smoothingWindow(s: Smoothing): number {
+  return s === "off" ? 1 : s === "strong" ? 8 : 4;
+}
+
+export function geoOptions(mode: PrecisionMode): { enableHighAccuracy: boolean; maximumAge: number } {
+  if (mode === "battery") return { enableHighAccuracy: false, maximumAge: 10000 };
+  if (mode === "max") return { enableHighAccuracy: true, maximumAge: 0 };
+  return { enableHighAccuracy: true, maximumAge: 1000 };
+}
+
+export function useSettings() {
+  const [settings, setSettings] = useState<AppSettings>(getSettings);
+  useEffect(() => {
+    const on = () => setSettings(getSettings());
+    window.addEventListener(EVT, on);
+    return () => window.removeEventListener(EVT, on);
+  }, []);
+  const update = (patch: Partial<AppSettings>) => saveSettings({ ...getSettings(), ...patch });
+  const reset = () => saveSettings(DEFAULT_SETTINGS);
+  return { settings, update, reset };
+}

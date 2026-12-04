@@ -1,4 +1,5 @@
-import { speedColorClass, speedLevel } from "@/lib/geo";
+import { speedColorClass, speedLevel, convertSpeed, speedUnitLabel } from "@/lib/geo";
+import { useSettings } from "@/lib/settings";
 import { cn } from "@/lib/utils";
 
 interface Props {
@@ -17,11 +18,12 @@ const sizeClass = {
 export function SpeedBadge({ kmh, size = "md", className }: Props) {
   const level = speedLevel(kmh ?? 0);
   const color = speedColorClass(level);
-  const v = kmh == null ? 0 : Math.round(kmh);
+  const { settings } = useSettings();
+  const v = kmh == null ? 0 : Math.round(convertSpeed(kmh, settings.units));
   return (
     <div className={cn("inline-flex items-baseline gap-1 text-speed", color, className)}>
       <span className={cn("font-bold leading-none", sizeClass[size])}>{v}</span>
-      <span className="text-xs font-medium opacity-70">km/h</span>
+      <span className="text-xs font-medium opacity-70">{speedUnitLabel(settings.units)}</span>
     </div>
   );
 }

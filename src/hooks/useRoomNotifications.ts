@@ -10,7 +10,9 @@ export function useRoomNotifications(
   members: Member[],
   selfDeviceId: string,
   destination: { lat: number; lng: number } | null,
+  opts: { arrivalRadiusM?: number; notifyArrivals?: boolean; notifyDriverStarted?: boolean } = {},
 ) {
+  const { arrivalRadiusM = ARRIVED_RADIUS_M, notifyArrivals = true, notifyDriverStarted = true } = opts;
   const prevDriving = useRef<Record<string, boolean>>({});
   const arrived = useRef<Set<string>>(new Set());
   const lost = useRef<Set<string>>(new Set());
@@ -29,17 +31,17 @@ export function useRoomNotifications(
       return;
     }
     others.forEach((m) => {
-      if (m.is_driving && !prevDriving.current[m.id]) toast(`🚗 ${m.nickname} a pornit la drum`);
+      if (m.is_driving && !prevDriving.current[m.id] && notifyDriverStarted) toast(`🚗 ${m.nickname} a pornit la drum`);
       prevDriving.current[m.id] = m.is_driving;
       if (m.is_driving) lost.current.delete(m.id);
       if (destination && m.lat != null && m.lng != null && !arrived.current.has(m.id)) {
-        if (haversineMeters(m.lat, m.lng, destination.lat, destination.lng) <= ARRIVED_RADIUS_M) {
+        if (haversineMeters(m.lat, m.lng, destination.lat, destination.lng) <= arrivalRadiusM) {
           arrived.current.add(m.id);
-          toast.success(`🏁 ${m.nickname} a ajuns la destinație`);
+          if (notifyArrivals) toast.success(`🏁 ${m.nickname} a ajuns la destinație`);
         }
       }
     });
-  }, [members, selfDeviceId, destination]);
+  }, [members, selfDeviceId, destination, arrivalRadiusM, notifyArrivals, notifyDriverStarted]);
 
   // Signal-lost check
   useEffect(() => {

@@ -68,8 +68,8 @@ export interface RawFix {
 }
 
 /** True when a fix is good enough to use, given the last accepted fix. */
-export function isPlausibleFix(fix: RawFix, prev: RawFix | null): boolean {
-  if (fix.accuracy != null && fix.accuracy > MAX_ACCURACY_M) return false;
+export function isPlausibleFix(fix: RawFix, prev: RawFix | null, maxAccuracyM = MAX_ACCURACY_M): boolean {
+  if (fix.accuracy != null && fix.accuracy > maxAccuracyM) return false;
   if (!prev) return true;
   const dt = (fix.timestamp - prev.timestamp) / 1000;
   if (dt <= 0) return false;
@@ -78,15 +78,16 @@ export function isPlausibleFix(fix: RawFix, prev: RawFix | null): boolean {
 }
 
 /** Moving average over the last readings, clamped to 0 when stationary. */
-export function smoothSpeed(history: number[], next: number, window = 4): { value: number; history: number[] } {
-  const h = [...history, next].slice(-window);
+export function smoothSpeed(history: number[], next: number, window = 4, stationaryKmh = STATIONARY_KMH): { value: number; history: number[] } {
+  const h = [...history, next].slice(-Math.max(1, window));
   const avg = h.reduce((a, b) => a + b, 0) / h.length;
-  return { value: avg < STATIONARY_KMH ? 0 : avg, history: h };
+  return { value: avg < stationaryKmh ? 0 : avg, history: h };
 }
 
 /** How often (ms) to push our position: rarer when stopped, often when fast. */
-export function writeIntervalMs(kmh: number): number {
-  if (kmh < STATIONARY_KMH) return 5000;
+export function writeIntervalMs(kmh: number, fixedMs: number | null = null, stationaryKmh = STATIONARY_KMH): number {
+  if (fixedMs) return fixedMs;
+  if (kmh < stationaryKmh) return 5000;
   if (kmh < 50) return 2000;
   return 1500;
 }
@@ -103,3 +104,26 @@ export function shouldRefetchRoute(
 
 export const ARRIVED_RADIUS_M = 100;
 export const AUTO_STOP_IDLE_MS = 10 * 60 * 1000;
+
+// ---------- Units & privacy ----------
+
+export type SpeedUnit = "kmh" | "mph";
+const MI = 1609.344;
+
+export function convertSpeed(kmh: number, unit: SpeedUnit): number {
+  return unit === "mph" ? kmh / 1.609344 : kmh;
+}
+export function speedUnitLabel(unit: SpeedUnit): string {
+  return unit === "mph" ? "mph" : "km/h";
+}
+export function formatDistanceUnit(meters: number, unit: SpeedUnit): string {
+  if (unit === "kmh") return formatDistance(meters);
+  const mi = meters / MI;
+  if (mi < 0.1) return `${Math.round(meters * 3.28084)} ft`;
+  return `${mi.toFixed(2)} mi`;
+}
+
+/** Rounds coordinates to a ~500 m grid so friends see only an approximate position. */
+export function approximateCoord(v: number): number {
+  return Math.round(v / 0.005) * 0.005;
+}

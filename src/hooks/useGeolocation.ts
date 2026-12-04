@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Geolocation } from "@capacitor/geolocation";
 import { Capacitor } from "@capacitor/core";
 import { haversineMeters, isPlausibleFix, smoothSpeed, RawFix } from "@/lib/geo";
+import { geoOptions, smoothingWindow, type PrecisionMode, type Smoothing } from "@/lib/settings";
 
 export interface GeoSample {
   lat: number;
@@ -15,6 +16,10 @@ export interface GeoSample {
 interface Options {
   enabled: boolean;
   onSample?: (sample: GeoSample) => void;
+  precisionMode?: PrecisionMode;
+  maxAccuracyM?: number;
+  smoothing?: Smoothing;
+  stationaryKmh?: number;
 }
 
 /**
@@ -22,7 +27,7 @@ interface Options {
  * the browser's Geolocation API on web. Computes a fallback speed from
  * position deltas when GPS doesn't return one.
  */
-export function useGeolocation({ enabled, onSample }: Options) {
+export function useGeolocation({ enabled, onSample, precisionMode = "balanced", maxAccuracyM = 30, smoothing = "light", stationaryKmh = 3 }: Options) {
   const [sample, setSample] = useState<GeoSample | null>(null);
   const [error, setError] = useState<string | null>(null);
   const lastRef = useRef<GeoSample | null>(null);
@@ -40,7 +45,7 @@ export function useGeolocation({ enabled, onSample }: Options) {
       const now = Date.now();
       const fix: RawFix = { lat, lng, accuracy, timestamp: now };
       // Drop imprecise readings and impossible jumps
-      if (!isPlausibleFix(fix, lastFixRef.current)) return;
+      if (!isPlausibleFix(fix, lastFixRef.current, maxAccuracyM)) return;
 
       let raw = 0;
       if (gpsSpeed != null && gpsSpeed >= 0 && Number.isFinite(gpsSpeed)) {
@@ -50,7 +55,7 @@ export function useGeolocation({ enabled, onSample }: Options) {
         if (dt > 0.1) raw = (haversineMeters(lastRef.current.lat, lastRef.current.lng, lat, lng) / dt) * 3.6;
       }
       if (!Number.isFinite(raw) || raw < 0) raw = 0;
-      const sm = smoothSpeed(speedHistRef.current, raw);
+      const sm = smoothSpeed(speedHistRef.current, raw, smoothingWindow(smoothing), stationaryKmh);
       speedHistRef.current = sm.history;
       lastFixRef.current = fix;
 
@@ -70,7 +75,7 @@ export function useGeolocation({ enabled, onSample }: Options) {
             return;
           }
           const id = await Geolocation.watchPosition(
-            { enableHighAccuracy: true, timeout: 10000 },
+            { ...geoOptions(precisionMode), timeout: 10000 },
             (pos, err) => {
               if (cancelled) return;
               if (err) { setError(err.message); return; }
@@ -90,7 +95,7 @@ export function useGeolocation({ enabled, onSample }: Options) {
               handle(pos.coords.latitude, pos.coords.longitude, pos.coords.speed ?? null, pos.coords.heading ?? null, pos.coords.accuracy ?? null);
             },
             (err) => setError(err.code === 1 ? "DENIED" : err.message),
-            { enableHighAccuracy: true, maximumAge: 1000, timeout: 10000 }
+            { ...geoOptions(precisionMode), timeout: 10000 }
           );
           watchIdRef.current = id;
         }
@@ -113,7 +118,7 @@ export function useGeolocation({ enabled, onSample }: Options) {
       lastFixRef.current = null;
       speedHistRef.current = [];
     };
-  }, [enabled, isNative, onSample]);
+  }, [enabled, isNative, onSample, precisionMode, maxAccuracyM, smoothing, stationaryKmh]);
 
   return { sample, error };
 }

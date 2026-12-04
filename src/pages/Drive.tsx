@@ -23,12 +23,13 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { ArrowLeft, Crosshair, Users, Play, Square, Copy, MapPin, Flag, Share2, Layers, WifiOff, ChevronDown, ChevronUp, EyeOff, Eye, Bell, LocateOff, Box, Sparkles, MessageCircle, Trophy, MoreHorizontal, UserRound } from "lucide-react";
 import { toast } from "sonner";
-import { haversineMeters, formatDistance, formatEta, writeIntervalMs, ARRIVED_RADIUS_M, AUTO_STOP_IDLE_MS, STATIONARY_KMH } from "@/lib/geo";
+import { haversineMeters, formatEta, writeIntervalMs, formatDistanceUnit, convertSpeed, speedUnitLabel, approximateCoord } from "@/lib/geo";
+import { useSettings, getSettings } from "@/lib/settings";
 import type { RouteInfo, MapStyleKey } from "@/components/LiveMap";
 import { useWakeLock } from "@/hooks/useWakeLock";
 import { useOnline } from "@/hooks/useOnline";
 import { useRoomNotifications } from "@/hooks/useRoomNotifications";
-import { DriveSettingsDialog } from "@/components/DriveSettingsDialog";
+import { SettingsDialog } from "@/components/SettingsDialog";
 import mapboxgl from "mapbox-gl";
 
 export default function Drive() {
@@ -41,7 +42,8 @@ export default function Drive() {
   const [roomId, setRoomId] = useState<string | null>(null);
   const [memberId, setMemberId] = useState<string | null>(null);
   const [isDriving, setIsDriving] = useState(false);
-  const [followSelf, setFollowSelf] = useState(true);
+  const { settings } = useSettings();
+  const [followSelf, setFollowSelf] = useState(() => getSettings().followSelfDefault);
   const [destDialogOpen, setDestDialogOpen] = useState(false);
   const [routes, setRoutes] = useState<RouteInfo[]>([]);
   const mapRef = useRef<mapboxgl.Map | null>(null);
@@ -133,15 +135,17 @@ export default function Drive() {
   const onSample = useCallback(async (s: GeoSample) => {
     if (!memberId) return;
 
-    if (s.speedKmh >= STATIONARY_KMH) lastMoveRef.current = Date.now();
+    const cfg = getSettings();
+    if (s.speedKmh >= cfg.stationaryKmh) lastMoveRef.current = Date.now();
 
     // Speed alert
     const limit = speedLimitRef.current;
     if (limit) {
       if (s.speedKmh > limit && !overLimitRef.current) {
         overLimitRef.current = true;
-        toast.warning(`Ai depășit ${limit} km/h`);
-        navigator.vibrate?.([200, 100, 200]);
+        toast.warning(`Ai depășit ${Math.round(convertSpeed(limit, cfg.units))} ${speedUnitLabel(cfg.units)}`);
+        if (cfg.alertVibrate) navigator.vibrate?.([200, 100, 200]);
+        if (cfg.alertSound) beep();
       } else if (s.speedKmh < limit - 5) overLimitRef.current = false;
     }
 
@@ -161,17 +165,17 @@ export default function Drive() {
 
     // Adaptive write interval: rarer when stopped
     const now = Date.now();
-    if (now - lastWriteRef.current < writeIntervalMs(s.speedKmh)) return;
+    if (now - lastWriteRef.current < writeIntervalMs(s.speedKmh, cfg.writeIntervalS ? cfg.writeIntervalS * 1000 : null, cfg.stationaryKmh)) return;
     if (!navigator.onLine) return;
     lastWriteRef.current = now;
 
     await supabase.from("members").update({
-      lat: s.lat,
-      lng: s.lng,
+      lat: cfg.approxLocation ? approximateCoord(s.lat) : s.lat,
+      lng: cfg.approxLocation ? approximateCoord(s.lng) : s.lng,
+      accuracy_m: cfg.approxLocation ? 500 : s.accuracy,
       speed_kmh: hideSpeedRef.current ? null : s.speedKmh,
       hide_speed: hideSpeedRef.current,
-      heading: s.heading,
-      accuracy_m: s.accuracy,
+      heading: cfg.approxLocation ? null : s.heading,
       is_driving: true,
       last_update: new Date().toISOString(),
     }).eq("id", memberId);
@@ -184,9 +188,16 @@ export default function Drive() {
     return () => window.clearInterval(id);
   }, [isDriving, flushPoints]);
 
-  useWakeLock(isDriving);
+  useWakeLock(isDriving && settings.keepScreenOn);
 
-  const { error: geoError } = useGeolocation({ enabled: isDriving && !!memberId, onSample });
+  const { error: geoError } = useGeolocation({
+    enabled: isDriving && !!memberId,
+    onSample,
+    precisionMode: settings.precisionMode,
+    maxAccuracyM: settings.maxAccuracyM,
+    smoothing: settings.smoothing,
+    stationaryKmh: settings.stationaryKmh,
+  });
 
   // Mark inactive on stop / unmount
   useEffect(() => {
@@ -243,6 +254,7 @@ export default function Drive() {
     routeSigRef.current = sig;
     if (prev === null || prev === sig) return;
     if (!room.route_changed_by || room.route_changed_by === session?.user.id) return;
+    if (!getSettings().notifyRouteChanges) return;
     const who = room.route_changed_by_name ?? "Cineva";
     const msg: Record<string, string> = {
       reorder: `${who} a aplicat o ordine nouă a opririlor`,
@@ -270,13 +282,17 @@ export default function Drive() {
     lastPointRef.current = null;
     lastMoveRef.current = Date.now();
     pointBufferRef.current = [];
-    const { data } = await supabase.from("trips").insert({
-      device_id: deviceId,
-      nickname: profile.nickname,
-      room_id: roomId,
-    }).select("id").single();
+    const { data } = getSettings().saveHistory
+      ? await supabase.from("trips").insert({
+          device_id: deviceId,
+          nickname: profile.nickname,
+          room_id: roomId,
+        }).select("id").single()
+      : { data: null };
     if (data) tripIdRef.current = data.id;
     toast.success("Cursă pornită");
+    const liveNow = others.filter((o) => o.is_driving && Date.now() - new Date(o.last_update).getTime() < 120_000).length;
+    if (!data && liveNow >= 1) window.__lovableEvents?.track?.("project.shared_ride_started", { live_members: liveNow + 1 });
     // Shared ride: this driver went live while others in the room were already live (they are the 2nd+ member)
     const liveOthers = others.filter((o) => o.is_driving && Date.now() - new Date(o.last_update).getTime() < 120_000).length;
     if (data && liveOthers >= 1) {
@@ -288,7 +304,9 @@ export default function Drive() {
     setIsDriving(false);
     await flushPoints();
     if (memberId) {
-      await supabase.from("members").update({ is_driving: false }).eq("id", memberId);
+      await supabase.from("members").update(
+        getSettings().hideWhenStopped ? { is_driving: false, lat: null, lng: null, speed_kmh: null } : { is_driving: false },
+      ).eq("id", memberId);
     }
     if (tripIdRef.current) {
       const duration = Math.round((Date.now() - tripStartRef.current) / 1000);
@@ -302,15 +320,16 @@ export default function Drive() {
       }).eq("id", tripIdRef.current);
       tripIdRef.current = null;
     }
-    toast.success("Cursă oprită și salvată");
+    toast.success(getSettings().saveHistory ? "Cursă oprită și salvată" : "Cursă oprită");
   };
 
   // Auto-stop after 10 minutes without movement
   useEffect(() => {
     if (!isDriving) return;
     const id = window.setInterval(() => {
-      if (Date.now() - lastMoveRef.current > AUTO_STOP_IDLE_MS) {
-        toast.info("Cursa s-a oprit automat după 10 minute fără mișcare");
+      const min = getSettings().autoStopMin;
+      if (min != null && Date.now() - lastMoveRef.current > min * 60_000) {
+        toast.info(`Cursa s-a oprit automat după ${min} minute fără mișcare`);
         stopDriveRef.current?.();
       }
     }, 30000);
@@ -319,7 +338,11 @@ export default function Drive() {
   const stopDriveRef = useRef<() => void>();
   stopDriveRef.current = stopDrive;
 
-  useRoomNotifications(members, deviceId, destination);
+  useRoomNotifications(members, deviceId, destination, {
+    arrivalRadiusM: settings.arrivalRadiusM,
+    notifyArrivals: settings.notifyArrivals,
+    notifyDriverStarted: settings.notifyDriverStarted,
+  });
 
   const focusMember = (m: typeof members[number]) => {
     const map = mapRef.current;
@@ -436,6 +459,9 @@ export default function Drive() {
         onRoutesUpdate={setRoutes}
         mapStyle={mapStyle}
         tilted={tilted && isDriving}
+        units={settings.units}
+        rotateWithHeading={settings.rotateWithHeading && isDriving}
+        showOthersRoutes={settings.showOthersRoutes}
       />
 
       {(!online || geoError) && (
@@ -489,7 +515,7 @@ export default function Drive() {
                 <DropdownMenuSeparator />
                 <DropdownMenuItem onClick={() => setStopsOpen(true)}><Sparkles className="h-4 w-4" /> Idei de opriri cu AI</DropdownMenuItem>
                 <DropdownMenuItem onClick={() => setBoardOpen(true)}><Trophy className="h-4 w-4" /> Clasament și curse comune</DropdownMenuItem>
-                <DropdownMenuItem onClick={() => setSettingsOpen(true)}><Bell className="h-4 w-4" /> Setări cursă</DropdownMenuItem>
+                <DropdownMenuItem onClick={() => setSettingsOpen(true)}><Bell className="h-4 w-4" /> Setări</DropdownMenuItem>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem onClick={() => setProfileOpen(true)}><UserRound className="h-4 w-4" /> Profil și deconectare</DropdownMenuItem>
               </DropdownMenuContent>
@@ -512,8 +538,8 @@ export default function Drive() {
             <div className="mb-3 space-y-3">
               <div className="flex items-center justify-between gap-3">
                 <div>
-                  <div className="text-5xl font-black tabular-nums leading-none">{hideSpeed ? "—" : Math.round(me?.speed_kmh ?? 0)}</div>
-                  <div className="text-xs text-muted-foreground">km/h{destination && routes.find((r) => r.memberId === me?.id) ? ` · ETA ${formatEta(routes.find((r) => r.memberId === me?.id)!.durationS)}` : ""}</div>
+                  <div className="text-5xl font-black tabular-nums leading-none">{hideSpeed ? "—" : Math.round(convertSpeed(me?.speed_kmh ?? 0, settings.units))}</div>
+                  <div className="text-xs text-muted-foreground">{speedUnitLabel(settings.units)}{destination && routes.find((r) => r.memberId === me?.id) ? ` · ETA ${formatEta(routes.find((r) => r.memberId === me?.id)!.durationS)}` : ""}</div>
                 </div>
                 <Button onClick={stopDrive} variant="destructive" className="h-16 w-16 shrink-0 rounded-full text-base" aria-label="Oprește cursa">
                   <Square className="h-6 w-6" />
@@ -610,7 +636,7 @@ export default function Drive() {
                     </span>
                     {dist != null && (
                       <span className="shrink-0 rounded-full bg-primary/15 px-2 py-0.5 text-[10px] font-semibold text-primary">
-                        {formatDistance(dist)}
+                        {formatDistanceUnit(dist, settings.units)}
                       </span>
                     )}
                     {eta != null && (
@@ -690,13 +716,17 @@ export default function Drive() {
         origin={me?.lat != null && me?.lng != null ? `${me.lat.toFixed(4)}, ${me.lng.toFixed(4)}` : undefined}
       />
 
-      <DriveSettingsDialog
+      <SettingsDialog
         open={settingsOpen}
         onOpenChange={setSettingsOpen}
         hideSpeed={hideSpeed}
         onHideSpeedChange={(v) => { setHideSpeed(v); setPref("hideSpeed", v); }}
         speedLimit={speedLimit}
         onSpeedLimitChange={(v) => { setSpeedLimit(v); setPref("speedLimit", v); }}
+        mapStyle={mapStyle}
+        onMapStyleChange={(v) => { setMapStyle(v); setPref("mapStyle", v); }}
+        tilted={tilted}
+        onTiltedChange={(v) => { setTilted(v); setPref("tilted", v); }}
       />
     </div>
   );
@@ -708,4 +738,18 @@ function ago(iso: string) {
   if (s < 60) return `acum ${s}s`;
   if (s < 3600) return `acum ${Math.floor(s / 60)} min`;
   return `acum ${Math.floor(s / 3600)} h`;
+}
+
+function beep() {
+  try {
+    const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    const ctx = new Ctx();
+    const o = ctx.createOscillator();
+    const g = ctx.createGain();
+    o.frequency.value = 880;
+    g.gain.value = 0.2;
+    o.connect(g); g.connect(ctx.destination);
+    o.start(); o.stop(ctx.currentTime + 0.35);
+    o.onended = () => ctx.close();
+  } catch { /* audio not available */ }
 }

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import mapboxgl from "mapbox-gl";
 import "mapbox-gl/dist/mapbox-gl.css";
 import { Member } from "@/hooks/useRoomMembers";
-import { shouldRefetchRoute, speedLevel } from "@/lib/geo";
+import { shouldRefetchRoute, speedLevel, convertSpeed, speedUnitLabel, type SpeedUnit } from "@/lib/geo";
 
 export type MapStyleKey = "dark" | "satellite" | "navigation";
 const STYLES: Record<MapStyleKey, string> = {
@@ -37,9 +37,12 @@ interface Props {
   onRoutesUpdate?: (routes: RouteInfo[]) => void;
   mapStyle?: MapStyleKey;
   tilted?: boolean;
+  units?: SpeedUnit;
+  rotateWithHeading?: boolean;
+  showOthersRoutes?: boolean;
 }
 
-export function LiveMap({ token, members, selfDeviceId, followSelf, destination, waypoints = [], bubbles = {}, onMapReady, onLongPress, onRoutesUpdate, mapStyle = "dark", tilted = false }: Props) {
+export function LiveMap({ token, members, selfDeviceId, followSelf, destination, waypoints = [], bubbles = {}, onMapReady, onLongPress, onRoutesUpdate, mapStyle = "dark", tilted = false, units = "kmh", rotateWithHeading = false, showOthersRoutes = true }: Props) {
   const onRoutesUpdateRef = useRef(onRoutesUpdate);
   onRoutesUpdateRef.current = onRoutesUpdate;
   const containerRef = useRef<HTMLDivElement>(null);
@@ -145,7 +148,7 @@ export function LiveMap({ token, members, selfDeviceId, followSelf, destination,
           <div class="driver-pin-bubble" data-bubble hidden></div>
           <div class="driver-pin-label">
             <span class="driver-pin-name">${escapeHtml(m.nickname)}</span>
-            <span class="driver-pin-speed" data-speed-wrap> · <span data-speed>0</span> km/h</span>
+            <span class="driver-pin-speed" data-speed-wrap> · <span data-speed>0</span> <span data-unit>km/h</span></span>
           </div>
         `;
         marker = new mapboxgl.Marker({ element: el, anchor: "bottom" })
@@ -161,7 +164,9 @@ export function LiveMap({ token, members, selfDeviceId, followSelf, destination,
 
       const el = marker.getElement();
       const speedEl = el.querySelector("[data-speed]");
-      if (speedEl) speedEl.textContent = m.hide_speed ? "—" : String(Math.round(m.speed_kmh ?? 0));
+      if (speedEl) speedEl.textContent = m.hide_speed ? "—" : String(Math.round(convertSpeed(m.speed_kmh ?? 0, units)));
+      const unitEl = el.querySelector("[data-unit]");
+      if (unitEl) unitEl.textContent = speedUnitLabel(units);
       const wrap = el.querySelector<HTMLElement>("[data-speed-wrap]");
       if (wrap) wrap.dataset.level = m.hide_speed ? "idle" : speedLevel(m.speed_kmh);
       const arrow = el.querySelector<HTMLElement>("[data-arrow]");
@@ -204,10 +209,16 @@ export function LiveMap({ token, members, selfDeviceId, followSelf, destination,
     if (followSelf) {
       const me = members.find((m) => m.device_id === selfDeviceId);
       if (me?.lat != null && me?.lng != null) {
-        map.easeTo({ center: [me.lng, me.lat], duration: 600 });
+        const rotate = rotateWithHeading && me.heading != null && (me.speed_kmh ?? 0) >= 5;
+        map.easeTo({ center: [me.lng, me.lat], duration: 600, ...(rotate ? { bearing: me.heading! } : {}) });
       }
     }
-  }, [members, followSelf, selfDeviceId, bubbles]);
+  }, [members, followSelf, selfDeviceId, bubbles, units, rotateWithHeading]);
+
+  // Reset north-up when rotation is turned off
+  useEffect(() => {
+    if (!rotateWithHeading) mapRef.current?.easeTo({ bearing: 0, duration: 600 });
+  }, [rotateWithHeading]);
 
   // Map style switch
   const firstStyle = useRef(true);
@@ -283,6 +294,7 @@ export function LiveMap({ token, members, selfDeviceId, followSelf, destination,
       const drivers = members.filter(
         (m) => m.is_driving && m.lat != null && m.lng != null
       );
+      const shown = new Set(drivers.filter((m) => showOthersRoutes || m.device_id === selfDeviceId).map((m) => m.id));
 
       const wpPath = waypoints.map((w) => `${w.lng},${w.lat}`).join(";");
       const destKey = `${destination.lat},${destination.lng}|${wpPath}`;
@@ -314,7 +326,7 @@ export function LiveMap({ token, members, selfDeviceId, followSelf, destination,
       const valid = results.filter(Boolean) as { feature: any; info: RouteInfo }[];
       source.setData({
         type: "FeatureCollection",
-        features: valid.map((r) => r.feature),
+        features: valid.filter((r) => shown.has(r.info.memberId)).map((r) => r.feature),
       });
       onRoutesUpdateRef.current?.(valid.map((r) => r.info));
     };
@@ -329,6 +341,7 @@ export function LiveMap({ token, members, selfDeviceId, followSelf, destination,
     destination?.lng,
     waypoints.map((w) => `${w.lat},${w.lng}`).join(";"),
     styleTick,
+    showOthersRoutes,
     // Include a coarse signature of driver positions to avoid spamming Directions API
     members
       .filter((m) => m.is_driving)
