@@ -5,3 +5,8 @@
 - Member position writes use `writeIntervalMs` (adaptive by speed); why: save data when stopped.
 - Per-device preferences (map style, tilt, hide speed, speed alert) are in localStorage via `getPref/setPref`; why: no accounts in this app.
 - Stale members (idle >1h) are deleted when someone joins a room, not by cron; why: avoid polling cost.
+
+## Auth & access
+- App requires sign-in (email or Google) via a gate in App.tsx; why: database rules scope data to the signed-in account.
+- trips/members/rooms rows get the owner from `auth.uid()` column defaults; why: inserts need no client-side user id.
+- Stale member cleanup goes through the `cleanup_stale_members` RPC; why: members may only delete their own row directly.

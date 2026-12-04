@@ -30,6 +30,7 @@ export type Database = {
           nickname: string
           room_id: string
           speed_kmh: number | null
+          user_id: string | null
         }
         ComputedFields: never
         Insert: {
@@ -47,6 +48,7 @@ export type Database = {
           nickname: string
           room_id: string
           speed_kmh?: number | null
+          user_id?: string | null
         }
         Update: {
           accuracy_m?: number | null
@@ -63,6 +65,7 @@ export type Database = {
           nickname?: string
           room_id?: string
           speed_kmh?: number | null
+          user_id?: string | null
         }
         Relationships: [
           {
@@ -78,6 +81,7 @@ export type Database = {
         Row: {
           code: string
           created_at: string
+          created_by: string | null
           dest_label: string | null
           dest_lat: number | null
           dest_lng: number | null
@@ -89,6 +93,7 @@ export type Database = {
         Insert: {
           code: string
           created_at?: string
+          created_by?: string | null
           dest_label?: string | null
           dest_lat?: number | null
           dest_lng?: number | null
@@ -99,6 +104,7 @@ export type Database = {
         Update: {
           code?: string
           created_at?: string
+          created_by?: string | null
           dest_label?: string | null
           dest_lat?: number | null
           dest_lng?: number | null
@@ -155,6 +161,7 @@ export type Database = {
           max_speed_kmh: number
           nickname: string
           started_at: string
+          user_id: string | null
         }
         ComputedFields: never
         Insert: {
@@ -167,6 +174,7 @@ export type Database = {
           max_speed_kmh?: number
           nickname: string
           started_at?: string
+          user_id?: string | null
         }
         Update: {
           avg_speed_kmh?: number
@@ -178,6 +186,7 @@ export type Database = {
           max_speed_kmh?: number
           nickname?: string
           started_at?: string
+          user_id?: string | null
         }
         Relationships: []
       }
@@ -186,7 +195,8 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
-      [_ in never]: never
+      cleanup_stale_members: { Args: { _room_id: string }; Returns: undefined }
+      user_room_ids: { Args: Record<PropertyKey, never>; Returns: string[] }
     }
     Enums: {
       [_ in never]: never

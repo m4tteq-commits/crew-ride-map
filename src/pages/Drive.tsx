@@ -75,11 +75,7 @@ export default function Drive() {
       }
       setRoomId(room.id);
       // Clean up members idle for over an hour
-      await supabase.from("members").delete()
-        .eq("room_id", room.id)
-        .eq("is_driving", false)
-        .lt("last_update", new Date(Date.now() - 3600_000).toISOString())
-        .neq("device_id", deviceId);
+      await supabase.rpc("cleanup_stale_members", { _room_id: room.id });
       // Upsert member
       const { data: existing } = await supabase
         .from("members")

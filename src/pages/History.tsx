@@ -2,7 +2,6 @@ import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
-import { getDeviceId } from "@/lib/device";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { ArrowLeft, Gauge, MapPin, Timer, Trash2 } from "lucide-react";
@@ -50,7 +49,6 @@ export default function History() {
       const { data } = await supabase
         .from("trips")
         .select("*")
-        .eq("device_id", getDeviceId())
         .not("ended_at", "is", null)
         .order("started_at", { ascending: false });
       setTrips((data ?? []) as Trip[]);
