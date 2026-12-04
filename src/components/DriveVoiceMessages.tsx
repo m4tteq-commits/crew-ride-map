@@ -23,7 +23,11 @@ export function DriveVoiceMessages({ messages, selfUserId, disabled, sending, on
     {voice.status === "idle" ? <div className="flex min-w-0 items-center gap-2">
       <Button variant="secondary" disabled={disabled || sending} onClick={voice.start} aria-label="Înregistrează mesaj vocal" title="Înregistrează mesaj vocal" className="h-14 shrink-0 gap-2 px-3"><Mic className="!h-5 !w-5 text-primary" /><span className="text-xs">Voce</span></Button>
       {current ? <div className="flex min-w-0 flex-1 items-center justify-between gap-2">
-        <div className="min-w-0"><p className="truncate text-xs font-medium">{current.user_id === selfUserId ? "Tu" : current.nickname}</p><VoiceMessagePlayer key={current.id} message={current} /></div>
+        <div className="min-w-0">
+          <p className="truncate text-xs font-medium">{current.user_id === selfUserId ? "Tu" : current.nickname}</p>
+          <VoiceMessagePlayer key={current.id} message={current} blob={current.localBlob} />
+          {current.deliveryStatus === "queued" && <p className="text-[10px] text-muted-foreground">În așteptare · se trimite la reconectare</p>}
+        </div>
         {received.length > 1 && <div className="flex shrink-0 flex-col">
           <Button variant="ghost" size="icon" className="h-7 w-7" disabled={index >= received.length - 1} onClick={() => setIndex(i => i + 1)} aria-label="Mesaj vocal anterior" title="Anterior"><ChevronLeft /></Button>
           <Button variant="ghost" size="icon" className="h-7 w-7" disabled={index === 0} onClick={() => setIndex(i => i - 1)} aria-label="Mesaj vocal mai nou" title="Mai nou"><ChevronRight /></Button>

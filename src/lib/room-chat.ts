@@ -3,6 +3,8 @@ import type { AppSettings } from "./settings";
 export interface RoomMessage {
   id: string; room_id: string; user_id: string; nickname: string; body: string; created_at: string;
   message_type?: "text" | "voice" | string; audio_path?: string | null; audio_duration_s?: number | null;
+  deliveryStatus?: "queued";
+  localBlob?: Blob;
 }
 
 export function shouldNotifyMessage(message: RoomMessage, selfUserId: string | null, driving: boolean, settings: AppSettings) {
