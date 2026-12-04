@@ -21,11 +21,12 @@ import { Button } from "@/components/ui/button";
 import { TripSummaryDialog, type CompletedTrip } from "@/components/TripSummaryDialog";
 import { DriveDock } from "@/components/DriveDock";
 import { DriveVoiceMessages } from "@/components/DriveVoiceMessages";
+import { DriveMemberList } from "@/components/DriveMemberList";
 import { tripPresentation } from "@/lib/drive-view";
 import { messageBubbles, shouldNotifyMessage } from "@/lib/room-chat";
 import { ArrowLeft, Crosshair, Users, Copy, Flag, Share2, Layers, WifiOff, Bell, LocateOff, Box, Sparkles, MessageCircle, Trophy, MoreHorizontal, UserRound, X, Mic } from "lucide-react";
 import { toast } from "sonner";
-import { positionFreshness, tripSummary, haversineMeters, formatEta, writeIntervalMs, formatDistanceUnit, convertSpeed, speedUnitLabel, approximateCoord } from "@/lib/geo";
+import { positionFreshness, writeIntervalMs, convertSpeed, speedUnitLabel } from "@/lib/geo";
 import { useSettings, getSettings } from "@/lib/settings";
 import type { RouteInfo, MapStyleKey } from "@/components/LiveMap";
 import { useWakeLock } from "@/hooks/useWakeLock";
@@ -36,6 +37,8 @@ import mapboxgl from "mapbox-gl";
 import { InviteDialog } from "@/components/InviteDialog";
 import { nextManeuver, externalNavUrl, isNightHour, canResumeTrip, type ActiveTrip } from "@/lib/navigation";
 import { QrCode, Navigation, LogOut, Lock, Unlock, UserMinus } from "lucide-react";
+import { addTripSample, createTripProgress, restoreTripProgress, summarizeTripProgress } from "@/lib/trip-session";
+import { memberPositionUpdate } from "@/lib/member-position";
 
 const ACTIVE_TRIP_KEY = "activeTrip";
 
@@ -91,12 +94,7 @@ export default function Drive() {
 
   // Trip recording state
   const tripIdRef = useRef<string | null>(null);
-  const tripStartRef = useRef<number>(0);
-  const tripDistanceRef = useRef<number>(0);
-  const tripMaxRef = useRef<number>(0);
-  const tripSumRef = useRef<number>(0);
-  const tripCountRef = useRef<number>(0);
-  const lastPointRef = useRef<{ lat: number; lng: number } | null>(null);
+  const tripProgressRef = useRef(createTripProgress(0));
 
   const { members } = useRoomMembers(roomId);
 
@@ -141,12 +139,13 @@ export default function Drive() {
   const roadLimitRef = useRef<number | null>(null);
   const activeSavedRef = useRef(0);
 
-  const saveActiveTrip = () => {
+  const saveActiveTrip = useCallback(() => {
     if (!code) return;
-    const t: ActiveTrip = { code, tripId: tripIdRef.current, startedAt: tripStartRef.current, savedAt: Date.now(),
-      distanceM: tripDistanceRef.current, maxKmh: tripMaxRef.current, speedSum: tripSumRef.current, samples: tripCountRef.current };
+    const progress = tripProgressRef.current;
+    const t: ActiveTrip = { code, tripId: tripIdRef.current, startedAt: progress.startedAt, savedAt: Date.now(),
+      distanceM: progress.distanceM, maxKmh: progress.maxSpeedKmh, speedSum: progress.speedSum, samples: progress.samples };
     setPref(ACTIVE_TRIP_KEY, t);
-  };
+  }, [code]);
 
   const flushPoints = useCallback(async () => {
     const batch = pointBufferRef.current;
@@ -176,15 +175,7 @@ export default function Drive() {
 
     // Trip tracking
     if (drivingRef.current) {
-      if (lastPointRef.current) {
-        tripDistanceRef.current += haversineMeters(
-          lastPointRef.current.lat, lastPointRef.current.lng, s.lat, s.lng
-        );
-      }
-      lastPointRef.current = { lat: s.lat, lng: s.lng };
-      if (s.speedKmh > tripMaxRef.current) tripMaxRef.current = s.speedKmh;
-      tripSumRef.current += s.speedKmh;
-      tripCountRef.current += 1;
+      tripProgressRef.current = addTripSample(tripProgressRef.current, s);
       if (tripIdRef.current) pointBufferRef.current.push({ trip_id: tripIdRef.current, lat: s.lat, lng: s.lng, speed_kmh: s.speedKmh });
       if (Date.now() - activeSavedRef.current > 5000) { activeSavedRef.current = Date.now(); saveActiveTrip(); }
     }
@@ -195,17 +186,8 @@ export default function Drive() {
     if (!navigator.onLine) return;
     lastWriteRef.current = now;
 
-    await supabase.from("members").update({
-      lat: cfg.approxLocation ? approximateCoord(s.lat) : s.lat,
-      lng: cfg.approxLocation ? approximateCoord(s.lng) : s.lng,
-      accuracy_m: cfg.approxLocation ? 500 : s.accuracy,
-      speed_kmh: hideSpeedRef.current ? null : s.speedKmh,
-      hide_speed: hideSpeedRef.current,
-      heading: cfg.approxLocation ? null : s.heading,
-      is_driving: true,
-      last_update: new Date(s.timestamp).toISOString(),
-    }).eq("id", memberId);
-  }, [memberId]);
+    await supabase.from("members").update(memberPositionUpdate(s, cfg, hideSpeedRef.current)).eq("id", memberId);
+  }, [memberId, saveActiveTrip]);
 
   // Flush trip points every 10s while driving
   useEffect(() => {
@@ -244,6 +226,7 @@ export default function Drive() {
   const { messages, sendMessage, sendVoice, sending, notification, dismissNotification } = useRoomMessages(roomId, session?.user.id ?? null, isDriving);
   const bubbles = useMemo(() => messageBubbles(isDriving ? messages.filter(m => m.user_id === session?.user.id || shouldNotifyMessage(m, session?.user.id ?? null, true, settings)) : messages, now), [messages, now, isDriving, settings, session?.user.id]);
   const visibleNotification = notification && shouldNotifyMessage(notification, session?.user.id ?? null, isDriving, settings) ? notification : null;
+  const queuedMessage = messages.find(message => message.deliveryStatus === "queued");
   const waypoints = room?.waypoints ?? [];
   const changedBy = () => ({ route_changed_by: session?.user.id ?? null, route_changed_by_name: profile.nickname });
   const isOrganizer = !!room?.created_by && room.created_by === session?.user.id;
@@ -304,12 +287,7 @@ export default function Drive() {
     if (!memberId || drivingRef.current || transitionRef.current) return;
     transitionRef.current = true;
     setSummary(null);
-    tripStartRef.current = Date.now();
-    tripDistanceRef.current = 0;
-    tripMaxRef.current = 0;
-    tripSumRef.current = 0;
-    tripCountRef.current = 0;
-    lastPointRef.current = null;
+    tripProgressRef.current = createTripProgress(Date.now());
     lastMoveRef.current = Date.now();
     pointBufferRef.current = [];
     const { data } = getSettings().saveHistory
@@ -321,7 +299,7 @@ export default function Drive() {
       : { data: null };
     if (data) tripIdRef.current = data.id;
     else if (getSettings().saveHistory) toast.error("Istoricul nu a putut fi pornit; vei primi totuși rezumatul cursei.");
-    tripStartRef.current = Date.now();
+    tripProgressRef.current.startedAt = Date.now();
     drivingRef.current = true;
     transitionRef.current = false;
     saveActiveTrip();
@@ -343,7 +321,8 @@ export default function Drive() {
     drivingRef.current = false;
     setPref(ACTIVE_TRIP_KEY, null);
     const endedAt = Date.now();
-    const totals = tripSummary(tripDistanceRef.current, tripStartRef.current, endedAt, tripMaxRef.current);
+    const progress = tripProgressRef.current;
+    const totals = summarizeTripProgress(progress, endedAt);
     const tripId = tripIdRef.current;
     tripIdRef.current = null;
     setIsDriving(false);
@@ -359,12 +338,11 @@ export default function Drive() {
         if (error) toast.error("Oprirea nu a putut fi transmisă prietenilor. Poziția ta va fi marcată ca învechită.");
       }
       if (tripId) {
-        const avg = tripCountRef.current > 0 ? tripSumRef.current / tripCountRef.current : 0;
         const { error } = await supabase.from("trips").update({
           ended_at: new Date(endedAt).toISOString(),
           distance_m: totals.distanceM,
           max_speed_kmh: totals.maxSpeedKmh,
-          avg_speed_kmh: avg,
+          avg_speed_kmh: totals.avgSpeedKmh,
           duration_s: totals.durationS,
         }).eq("id", tripId);
         saved = !error;
@@ -407,12 +385,7 @@ export default function Drive() {
       action: { label: "Continuă cursa", onClick: () => {
         if (drivingRef.current) return;
         tripIdRef.current = saved.tripId;
-        tripStartRef.current = saved.startedAt;
-        tripDistanceRef.current = saved.distanceM;
-        tripMaxRef.current = saved.maxKmh;
-        tripSumRef.current = saved.speedSum;
-        tripCountRef.current = saved.samples;
-        lastPointRef.current = null;
+        tripProgressRef.current = restoreTripProgress(saved);
         lastMoveRef.current = Date.now();
         pointBufferRef.current = [];
         drivingRef.current = true;
@@ -653,31 +626,19 @@ export default function Drive() {
           liveCount={members.filter(m => m.is_driving && !positionFreshness(m.last_update, m.lat != null && m.lng != null, now).stale).length}
           expanded={sheetOpen} onExpand={() => setSheetOpen(!sheetOpen)} onStart={startDrive} onStop={stopDrive}
           onCenter={centerSelf} onChat={() => setChatOpen(true)} onRoute={() => setDestDialogOpen(true)} onCopy={copyCode} onShare={shareRoom}
-          messageNotice={visibleNotification && <div className="mb-3 flex items-center gap-3 border-l-2 border-primary bg-primary/10 px-3 py-2" role="status" aria-live="polite">
+          messageNotice={visibleNotification ? <div className="mb-3 flex items-center gap-3 border-l-2 border-primary bg-primary/10 px-3 py-2" role="status" aria-live="polite">
             {visibleNotification.message_type === "voice" ? <Mic className="h-4 w-4 shrink-0 text-primary" /> : <MessageCircle className="h-4 w-4 shrink-0 text-primary" />}
             <div className="min-w-0 flex-1"><p className="truncate text-xs font-semibold">{visibleNotification.nickname}</p><p className="line-clamp-2 break-words text-xs text-muted-foreground">{visibleNotification.message_type === "voice" ? `Mesaj vocal nou · ${visibleNotification.audio_duration_s} s` : visibleNotification.body}</p></div>
             <Button variant="ghost" size="icon" onClick={dismissNotification} aria-label="Ascunde notificarea" title="Ascunde notificarea"><X /></Button>
-          </div>}
-          voiceControls={<DriveVoiceMessages messages={messages} selfUserId={session?.user.id ?? null} disabled={!roomId || !online} sending={sending} onSend={(blob, duration) => sendVoice(blob, duration, profile.nickname)} />}>
+          </div> : queuedMessage ? <div className="mb-3 flex items-center gap-3 border-l-2 border-muted-foreground bg-muted/50 px-3 py-2" role="status" aria-live="polite">
+            <WifiOff className="h-4 w-4 shrink-0 text-muted-foreground" />
+            <p className="text-xs text-muted-foreground">Mesaj salvat local · se trimite la reconectare</p>
+          </div> : null}
+          voiceControls={<DriveVoiceMessages messages={messages} selfUserId={session?.user.id ?? null} disabled={!roomId} sending={sending} onSend={(blob, duration) => sendVoice(blob, duration, profile.nickname)} />}>
           {others.length === 0 && <div className="flex items-center justify-between gap-3 py-2">
             <p className="text-xs text-muted-foreground">Ești singur în cameră.</p><Button size="sm" variant="secondary" onClick={shareRoom}><Share2 />Invită prieteni</Button>
           </div>}
-          {sortedMembers.map((m) => {
-            const route = routes.find((r) => r.memberId === m.id);
-            const progress = progressFor(m.id, route?.distanceM ?? null);
-            const freshness = positionFreshness(m.last_update, m.lat != null && m.lng != null, now);
-            const live = m.is_driving && !freshness.stale;
-            return <Button key={m.id} variant="ghost" onClick={() => focusMember(m)} className="relative flex h-auto min-h-16 w-full justify-between gap-3 overflow-hidden rounded-none border-b border-border px-1 py-3 text-left">
-              <div className="flex min-w-0 flex-1 items-center gap-3">
-                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-border text-xs font-semibold" style={{ color: m.color }}>{m.nickname.slice(0, 1).toUpperCase()}</span>
-                <div className="min-w-0"><div className="flex items-center gap-2"><span className="truncate text-sm font-semibold">{m.nickname}{m.device_id === deviceId ? " (tu)" : ""}</span><span className={live ? "text-[10px] text-speed-low" : "text-[10px] text-muted-foreground"}>{live ? "live" : m.is_driving ? "GPS în așteptare" : "oprit"}</span></div>
-                <p className="mt-1 truncate text-[11px] text-muted-foreground">{route ? `${formatDistanceUnit(route.distanceM, settings.units)} · ETA ${formatEta(route.durationS)}` : ""}</p>
-                <p className={freshness.stale ? "mt-1 text-[10px] text-speed-mid" : "mt-1 text-[10px] text-speed-low"}>{freshness.label}</p></div>
-              </div>
-              <div className="shrink-0 text-right"><span className="text-lg font-semibold tabular-nums">{m.hide_speed || freshness.stale ? "—" : Math.round(convertSpeed(m.speed_kmh ?? 0, settings.units))}</span><span className="ml-1 text-[10px] text-muted-foreground">{m.hide_speed ? "" : speedUnitLabel(settings.units)}</span></div>
-              {progress != null && <span className="absolute inset-x-0 bottom-0 h-0.5 bg-border"><span className="block h-full bg-primary" style={{ width: `${Math.round(progress * 100)}%` }} /></span>}
-            </Button>;
-          })}
+          <DriveMemberList members={sortedMembers} routes={routes} deviceId={deviceId} now={now} units={settings.units} progressFor={progressFor} onFocus={focusMember} />
         </DriveDock>
       </div>
 
@@ -710,9 +671,9 @@ export default function Drive() {
       />
 
       <QuickChatDialog open={chatOpen} onOpenChange={setChatOpen} messages={messages} driving={isDriving}
-        selfUserId={session?.user.id ?? null} sending={sending} disabled={!roomId || !online}
+        selfUserId={session?.user.id ?? null} sending={sending} disabled={!roomId}
         onSend={(body) => sendMessage(body, profile.nickname)}
-        voiceControls={<DriveVoiceMessages messages={messages} selfUserId={session?.user.id ?? null} disabled={!roomId || !online} sending={sending} onSend={(blob, duration) => sendVoice(blob, duration, profile.nickname)} />} />
+        voiceControls={<DriveVoiceMessages messages={messages} selfUserId={session?.user.id ?? null} disabled={!roomId} sending={sending} onSend={(blob, duration) => sendVoice(blob, duration, profile.nickname)} />} />
       <OptimizeStopsDialog
         open={optimizeOpen}
         onOpenChange={setOptimizeOpen}

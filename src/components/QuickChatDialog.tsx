@@ -65,8 +65,10 @@ export function QuickChatDialog({ open, onOpenChange, messages, driving = false,
             const mine = m.user_id === selfUserId;
             return <div key={m.id} className={mine ? "ml-8 text-right" : "mr-8"}>
               <div className="mb-1 flex items-center justify-between gap-2 text-xs text-muted-foreground"><span className="truncate">{mine ? "Tu" : m.nickname}</span><time className="shrink-0" dateTime={m.created_at}>{timeLabel(m.created_at)}</time></div>
-              {m.message_type === "voice" ? <VoiceMessagePlayer message={m} /> : <p className={`rounded-lg px-3 py-2 text-left text-sm [overflow-wrap:anywhere] ${mine ? "bg-primary/15" : "bg-secondary"}`}>{m.body}</p>}
-              {mine && <span className="mt-1 inline-flex items-center gap-1 text-[10px] text-muted-foreground"><Check className="h-3 w-3" />Trimis</span>}
+              {m.message_type === "voice" ? <VoiceMessagePlayer message={m} blob={m.localBlob} /> : <p className={`rounded-lg px-3 py-2 text-left text-sm [overflow-wrap:anywhere] ${mine ? "bg-primary/15" : "bg-secondary"}`}>{m.body}</p>}
+              {mine && <span className="mt-1 inline-flex items-center gap-1 text-[10px] text-muted-foreground">
+                {m.deliveryStatus === "queued" ? <><Hourglass className="h-3 w-3" />În așteptare · se trimite la reconectare</> : <><Check className="h-3 w-3" />Trimis</>}
+              </span>}
             </div>;
           })}
         </div>}
