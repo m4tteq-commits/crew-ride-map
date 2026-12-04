@@ -1,4 +1,6 @@
 import { useState } from "react";
+import type { ReactNode } from "react";
+import { VoiceMessagePlayer } from "./VoiceMessagePlayer";
 import { Check, Coffee, Fuel, Gauge, Hourglass, Loader2, MapPin, MessageCircle, Send, TrafficCone, Utensils, Hand } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
@@ -17,9 +19,10 @@ const presets = [
   { label: "Plec acum", body: "👋 Plec acum", icon: Hand, driving: false },
 ];
 
-export function QuickChatDialog({ open, onOpenChange, messages, driving = false, selfUserId, sending, disabled, onSend }: {
+export function QuickChatDialog({ open, onOpenChange, messages, driving = false, selfUserId, sending, disabled, onSend, voiceControls }: {
   open: boolean; onOpenChange: (v: boolean) => void; messages: RoomMessage[]; driving?: boolean;
   selfUserId: string | null; sending: boolean; disabled: boolean; onSend: (body: string) => Promise<boolean>;
+  voiceControls?: ReactNode;
 }) {
   const [text, setText] = useState("");
   const [pendingBody, setPendingBody] = useState<string | null>(null);
@@ -46,7 +49,7 @@ export function QuickChatDialog({ open, onOpenChange, messages, driving = false,
         </div>}
         {driving && latestReceived && <div className="border-l-2 border-primary bg-muted/50 px-3 py-2">
           <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground"><span className="truncate font-medium">{latestReceived.nickname}</span><time className="shrink-0" dateTime={latestReceived.created_at}>{timeLabel(latestReceived.created_at)}</time></div>
-          <p className="mt-1 line-clamp-2 break-words text-sm font-medium">{latestReceived.body}</p>
+          {latestReceived.message_type === "voice" ? <VoiceMessagePlayer message={latestReceived} /> : <p className="mt-1 line-clamp-2 break-words text-sm font-medium">{latestReceived.body}</p>}
         </div>}
         {showQuick ? <div className="grid grid-cols-2 gap-2">
           {presets.filter(p => !driving || p.driving).map(p => {
@@ -62,11 +65,12 @@ export function QuickChatDialog({ open, onOpenChange, messages, driving = false,
             const mine = m.user_id === selfUserId;
             return <div key={m.id} className={mine ? "ml-8 text-right" : "mr-8"}>
               <div className="mb-1 flex items-center justify-between gap-2 text-xs text-muted-foreground"><span className="truncate">{mine ? "Tu" : m.nickname}</span><time className="shrink-0" dateTime={m.created_at}>{timeLabel(m.created_at)}</time></div>
-              <p className={`rounded-lg px-3 py-2 text-left text-sm [overflow-wrap:anywhere] ${mine ? "bg-primary/15" : "bg-secondary"}`}>{m.body}</p>
+              {m.message_type === "voice" ? <VoiceMessagePlayer message={m} /> : <p className={`rounded-lg px-3 py-2 text-left text-sm [overflow-wrap:anywhere] ${mine ? "bg-primary/15" : "bg-secondary"}`}>{m.body}</p>}
               {mine && <span className="mt-1 inline-flex items-center gap-1 text-[10px] text-muted-foreground"><Check className="h-3 w-3" />Trimis</span>}
             </div>;
           })}
         </div>}
+        {!driving && voiceControls}
         {!driving && <form className="flex gap-2 border-t border-border pt-3" onSubmit={e => { e.preventDefault(); send(text); }}>
           <Input aria-label="Mesaj pentru grup" placeholder="Mesaj pentru grup…" value={text} disabled={sending || disabled} maxLength={120} onChange={e => setText(e.target.value)} />
           <Button type="submit" size="icon" aria-label="Trimite mesaj" title="Trimite mesaj" disabled={!text.trim() || sending || disabled} className="shrink-0">

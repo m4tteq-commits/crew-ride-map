@@ -23,4 +23,7 @@
 - Derive GPS freshness from position-write timestamps in geo helpers and refresh display age with a local clock; why: stalled realtime updates must become visibly stale without database polling.
 - Track trip totals independently of history saving and present completion in TripSummaryDialog; why: every stopped trip needs a summary even when recording is disabled.
 - Centralize confirmed chat sends and realtime merging in useRoomMessages, with expiry helpers in room-chat; why: avoid duplicate sends, history races and stuck map bubbles.
-- Driving chat uses preset-only large controls, while free text and full history stay in the stopped view; why: reduce distraction during a trip.
+- Driving chat uses large preset and inline voice controls, while free text and full history stay in the stopped view; why: reduce distraction during a trip.
+- Store voice clips in private room/user-scoped storage and link them from room_messages; why: room membership protects playback and owner-scoped writes prevent impersonation.
+- Record only after a microphone tap, stop tracks on cancel/unmount/background, and require explicit playback; why: avoid background recording and distracting automatic audio.
+- Filter driving message alerts by per-device text/voice settings and show one expiring inline notice; why: messages remain available without repeated overlays or unwanted alerts.

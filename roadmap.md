@@ -13,3 +13,8 @@
 - [x] Comenzi mari, răspuns rapid și confirmarea trimiterii, fără tastatură în cursă.
 - [x] Mesaje lizibile pe hartă, expirare independentă și istoric cu autor și oră.
 - [x] 32 de teste trecute; trimitere în cursă, conversație salvată, expirare pe hartă și blocare offline verificate pe telefon și calculator, fără erori de execuție.
+
+# Voce și alerte discrete
+- [x] Înregistrare, previzualizare și ascultare pe ecranul de condus, cu acces privat pentru cameră.
+- [x] Notificări discrete și selecție text/voce în setări.
+- [x] 42 de teste trecute; microfon simulat, clip salvat și ascultat între două conturi, refuz pentru nemembru, notificări și filtre text/voce verificate pe telefon și calculator.

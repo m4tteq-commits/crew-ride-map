@@ -166,7 +166,12 @@ export function SettingsDialog(p: Props) {
             )}
             <SwitchRow id="alert-sound" label="Sunet la alertă" checked={s.alertSound} onChange={(v) => update({ alertSound: v })} />
             <SwitchRow id="alert-vibrate" label="Vibrație" checked={s.alertVibrate} onChange={(v) => update({ alertVibrate: v })} />
-            <SwitchRow id="n-msg" label="Mesaje rapide" checked={s.notifyMessages} onChange={(v) => update({ notifyMessages: v })} />
+            <SwitchRow id="n-msg" label="Notificări pentru mesaje" checked={s.notifyMessages} onChange={(v) => update({ notifyMessages: v })} />
+            {s.notifyMessages && <div className="space-y-4 border-l-2 border-primary/40 pl-3">
+              <p className="text-xs font-semibold text-muted-foreground">În timpul cursei</p>
+              <SwitchRow id="n-driving-text" label="Semnalează mesaje text" checked={s.drivingNotifyText} onChange={(v) => update({ drivingNotifyText: v })} />
+              <SwitchRow id="n-driving-voice" label="Semnalează mesaje vocale" checked={s.drivingNotifyVoice} onChange={(v) => update({ drivingNotifyVoice: v })} />
+            </div>}
             <SwitchRow id="n-route" label="Schimbări de traseu" checked={s.notifyRouteChanges} onChange={(v) => update({ notifyRouteChanges: v })} />
             <SwitchRow id="n-arrive" label="Prieten ajuns la destinație" checked={s.notifyArrivals} onChange={(v) => update({ notifyArrivals: v })} />
             <SwitchRow id="n-start" label="Prieten a pornit la drum" checked={s.notifyDriverStarted} onChange={(v) => update({ notifyDriverStarted: v })} />

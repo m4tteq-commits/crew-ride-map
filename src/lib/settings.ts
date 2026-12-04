@@ -26,6 +26,8 @@ export interface AppSettings {
   alertSound: boolean;
   alertVibrate: boolean;
   notifyMessages: boolean;
+  drivingNotifyText: boolean;
+  drivingNotifyVoice: boolean;
   notifyRouteChanges: boolean;
   notifyArrivals: boolean;
   notifyDriverStarted: boolean;
@@ -51,6 +53,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   alertSound: false,
   alertVibrate: true,
   notifyMessages: true,
+  drivingNotifyText: true,
+  drivingNotifyVoice: true,
   notifyRouteChanges: true,
   notifyArrivals: true,
   notifyDriverStarted: true,

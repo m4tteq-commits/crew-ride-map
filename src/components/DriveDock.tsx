@@ -12,6 +12,8 @@ interface Props {
   onCenter: () => void; onChat: () => void; onRoute: () => void;
   onCopy: () => void; onShare: () => void; children: ReactNode;
   startDisabled?: boolean;
+  voiceControls?: ReactNode;
+  messageNotice?: ReactNode;
 }
 
 export function DriveDock(p: Props) {
@@ -49,6 +51,9 @@ export function DriveDock(p: Props) {
       </div>
 
       {p.expanded && <div className="drive-members mb-3 max-h-40 overflow-y-auto overscroll-contain">{p.children}</div>}
+
+      {p.driving && p.messageNotice}
+      {p.driving && p.voiceControls}
 
       {p.driving ? <div className="grid grid-cols-[56px_minmax(0,1fr)_minmax(0,1fr)] gap-2">
         <Button variant="secondary" onClick={p.onCenter} className="h-14 px-0" aria-label="Centrează pe mine" title="Centrează pe mine"><Crosshair className="!h-6 !w-6" /></Button>

@@ -79,26 +79,35 @@ export type Database = {
       }
       room_messages: {
         Row: {
+          audio_duration_s: number | null
+          audio_path: string | null
           body: string
           created_at: string
           id: string
+          message_type: string
           nickname: string
           room_id: string
           user_id: string
         }
         ComputedFields: never
         Insert: {
+          audio_duration_s?: number | null
+          audio_path?: string | null
           body: string
           created_at?: string
           id?: string
+          message_type?: string
           nickname: string
           room_id: string
           user_id?: string
         }
         Update: {
+          audio_duration_s?: number | null
+          audio_path?: string | null
           body?: string
           created_at?: string
           id?: string
+          message_type?: string
           nickname?: string
           room_id?: string
           user_id?: string

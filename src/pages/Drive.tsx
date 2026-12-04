@@ -20,9 +20,10 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSepara
 import { Button } from "@/components/ui/button";
 import { TripSummaryDialog, type CompletedTrip } from "@/components/TripSummaryDialog";
 import { DriveDock } from "@/components/DriveDock";
+import { DriveVoiceMessages } from "@/components/DriveVoiceMessages";
 import { tripPresentation } from "@/lib/drive-view";
-import { messageBubbles } from "@/lib/room-chat";
-import { ArrowLeft, Crosshair, Users, Copy, Flag, Share2, Layers, WifiOff, Bell, LocateOff, Box, Sparkles, MessageCircle, Trophy, MoreHorizontal, UserRound } from "lucide-react";
+import { messageBubbles, shouldNotifyMessage } from "@/lib/room-chat";
+import { ArrowLeft, Crosshair, Users, Copy, Flag, Share2, Layers, WifiOff, Bell, LocateOff, Box, Sparkles, MessageCircle, Trophy, MoreHorizontal, UserRound, X, Mic } from "lucide-react";
 import { toast } from "sonner";
 import { positionFreshness, tripSummary, haversineMeters, formatEta, writeIntervalMs, formatDistanceUnit, convertSpeed, speedUnitLabel, approximateCoord } from "@/lib/geo";
 import { useSettings, getSettings } from "@/lib/settings";
@@ -237,8 +238,9 @@ export default function Drive() {
   const [profileOpen, setProfileOpen] = useState(false);
   const [, setProfileTick] = useState(0);
   const { session } = useAuth();
-  const { messages, sendMessage, sending } = useRoomMessages(roomId, session?.user.id ?? null);
-  const bubbles = useMemo(() => messageBubbles(messages, now), [messages, now]);
+  const { messages, sendMessage, sendVoice, sending, notification, dismissNotification } = useRoomMessages(roomId, session?.user.id ?? null, isDriving);
+  const bubbles = useMemo(() => messageBubbles(isDriving ? messages.filter(m => m.user_id === session?.user.id || shouldNotifyMessage(m, session?.user.id ?? null, true, settings)) : messages, now), [messages, now, isDriving, settings, session?.user.id]);
+  const visibleNotification = notification && shouldNotifyMessage(notification, session?.user.id ?? null, isDriving, settings) ? notification : null;
   const waypoints = room?.waypoints ?? [];
   const changedBy = () => ({ route_changed_by: session?.user.id ?? null, route_changed_by_name: profile.nickname });
   const saveWaypoints = async (next: typeof waypoints, kind: string) => {
@@ -537,7 +539,13 @@ export default function Drive() {
           route={routes.find((r) => r.memberId === me?.id)} code={code} count={members.length}
           liveCount={members.filter(m => m.is_driving && !positionFreshness(m.last_update, m.lat != null && m.lng != null, now).stale).length}
           expanded={sheetOpen} onExpand={() => setSheetOpen(!sheetOpen)} onStart={startDrive} onStop={stopDrive}
-          onCenter={centerSelf} onChat={() => setChatOpen(true)} onRoute={() => setDestDialogOpen(true)} onCopy={copyCode} onShare={shareRoom}>
+          onCenter={centerSelf} onChat={() => setChatOpen(true)} onRoute={() => setDestDialogOpen(true)} onCopy={copyCode} onShare={shareRoom}
+          messageNotice={visibleNotification && <div className="mb-3 flex items-center gap-3 border-l-2 border-primary bg-primary/10 px-3 py-2" role="status" aria-live="polite">
+            {visibleNotification.message_type === "voice" ? <Mic className="h-4 w-4 shrink-0 text-primary" /> : <MessageCircle className="h-4 w-4 shrink-0 text-primary" />}
+            <div className="min-w-0 flex-1"><p className="truncate text-xs font-semibold">{visibleNotification.nickname}</p><p className="line-clamp-2 break-words text-xs text-muted-foreground">{visibleNotification.message_type === "voice" ? `Mesaj vocal nou · ${visibleNotification.audio_duration_s} s` : visibleNotification.body}</p></div>
+            <Button variant="ghost" size="icon" onClick={dismissNotification} aria-label="Ascunde notificarea" title="Ascunde notificarea"><X /></Button>
+          </div>}
+          voiceControls={<DriveVoiceMessages messages={messages} selfUserId={session?.user.id ?? null} disabled={!roomId || !online} sending={sending} onSend={(blob, duration) => sendVoice(blob, duration, profile.nickname)} />}>
           {others.length === 0 && <div className="flex items-center justify-between gap-3 py-2">
             <p className="text-xs text-muted-foreground">Ești singur în cameră.</p><Button size="sm" variant="secondary" onClick={shareRoom}><Share2 />Invită prieteni</Button>
           </div>}
@@ -590,7 +598,8 @@ export default function Drive() {
 
       <QuickChatDialog open={chatOpen} onOpenChange={setChatOpen} messages={messages} driving={isDriving}
         selfUserId={session?.user.id ?? null} sending={sending} disabled={!roomId || !online}
-        onSend={(body) => sendMessage(body, profile.nickname)} />
+        onSend={(body) => sendMessage(body, profile.nickname)}
+        voiceControls={<DriveVoiceMessages messages={messages} selfUserId={session?.user.id ?? null} disabled={!roomId || !online} sending={sending} onSend={(blob, duration) => sendVoice(blob, duration, profile.nickname)} />} />
       <OptimizeStopsDialog
         open={optimizeOpen}
         onOpenChange={setOptimizeOpen}

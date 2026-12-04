@@ -2,15 +2,24 @@ import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { getSettings } from "@/lib/settings";
 import { supabase } from "@/integrations/supabase/client";
-import { mergeMessages, type RoomMessage } from "@/lib/room-chat";
+import { mergeMessages, shouldNotifyMessage, validVoice, type RoomMessage } from "@/lib/room-chat";
 export type { RoomMessage } from "@/lib/room-chat";
 
-export function useRoomMessages(roomId: string | null, selfUserId: string | null) {
+export function useRoomMessages(roomId: string | null, selfUserId: string | null, driving = false) {
   const [messages, setMessages] = useState<RoomMessage[]>([]);
   const [sending, setSending] = useState(false);
   const sendingRef = useRef(false);
+  const [notification, setNotification] = useState<RoomMessage | null>(null);
+  const drivingRef = useRef(driving);
+  drivingRef.current = driving;
+  useEffect(() => {
+    if (!notification) return;
+    const timer = window.setTimeout(() => setNotification(null), 6000);
+    return () => window.clearTimeout(timer);
+  }, [notification]);
   useEffect(() => {
     setMessages([]);
+    setNotification(null);
     if (!roomId) return;
     let cancelled = false;
     supabase.from("room_messages").select("*").eq("room_id", roomId)
@@ -22,11 +31,11 @@ export function useRoomMessages(roomId: string | null, selfUserId: string | null
           const m = p.new as RoomMessage;
           if (cancelled) return;
           setMessages((prev) => mergeMessages(prev, [m]));
-          if (m.user_id !== selfUserId) {
-            if (getSettings().notifyMessages) {
-              toast(m.body, { id: `room-message-${roomId}`, description: `${m.nickname} · mesaj pentru grup`, duration: 6000 });
-              navigator.vibrate?.(100);
-            }
+          const cfg = getSettings();
+          if (shouldNotifyMessage(m, selfUserId, drivingRef.current, cfg)) {
+            if (drivingRef.current) setNotification(m);
+            else toast(m.message_type === "voice" ? "Mesaj vocal nou" : m.body, { id: `room-message-${roomId}`, description: `${m.nickname} · mesaj pentru grup`, duration: 6000 });
+            if (cfg.alertVibrate) navigator.vibrate?.(80);
           }
         })
       .subscribe();
@@ -52,5 +61,29 @@ export function useRoomMessages(roomId: string | null, selfUserId: string | null
       setSending(false);
     }
   };
-  return { messages, sendMessage, sending };
+  const sendVoice = async (blob: Blob, duration: number, nickname: string): Promise<boolean> => {
+    if (!roomId || !selfUserId || sendingRef.current || !validVoice(blob, duration)) return false;
+    if (!navigator.onLine) { toast.error("Fără conexiune. Înregistrarea nu a fost trimisă."); return false; }
+    const mime = blob.type.split(";")[0];
+    const ext = mime === "audio/mp4" ? "m4a" : mime === "audio/ogg" ? "ogg" : "webm";
+    const path = `${roomId}/${selfUserId}/${crypto.randomUUID()}.${ext}`;
+    sendingRef.current = true;
+    setSending(true);
+    let uploaded = false;
+    try {
+      const { error: uploadError } = await supabase.storage.from("voice-messages").upload(path, blob, { contentType: mime, upsert: false });
+      if (uploadError) throw uploadError;
+      uploaded = true;
+      const { data, error } = await supabase.from("room_messages").insert({ room_id: roomId, nickname, body: "🎙 Mesaj vocal", message_type: "voice", audio_path: path, audio_duration_s: Math.ceil(duration) }).select("*").single();
+      if (error || !data) throw error ?? new Error("Missing message");
+      setMessages(prev => mergeMessages(prev, [data as RoomMessage]));
+      toast.success("Mesaj vocal trimis grupului", { duration: 2500 });
+      return true;
+    } catch {
+      if (uploaded) await supabase.storage.from("voice-messages").remove([path]);
+      toast.error("Înregistrarea nu a fost trimisă. Poți încerca din nou.");
+      return false;
+    } finally { sendingRef.current = false; setSending(false); }
+  };
+  return { messages, sendMessage, sendVoice, sending, notification, dismissNotification: () => setNotification(null) };
 }
