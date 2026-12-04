@@ -10,8 +10,10 @@ export function useRoomNotifications(
   members: Member[],
   selfDeviceId: string,
   destination: { lat: number; lng: number } | null,
-  opts: { arrivalRadiusM?: number; notifyArrivals?: boolean; notifyDriverStarted?: boolean } = {},
+  opts: { arrivalRadiusM?: number; notifyArrivals?: boolean; notifyDriverStarted?: boolean; waypoints?: { lat: number; lng: number; label: string }[] } = {},
 ) {
+  const waypoints = opts.waypoints ?? [];
+  const wpKey = waypoints.map((w) => `${w.lat},${w.lng}`).join(";");
   const { arrivalRadiusM = ARRIVED_RADIUS_M, notifyArrivals = true, notifyDriverStarted = true } = opts;
   const prevDriving = useRef<Record<string, boolean>>({});
   const arrived = useRef<Set<string>>(new Set());
@@ -20,7 +22,7 @@ export function useRoomNotifications(
   const membersRef = useRef(members);
   membersRef.current = members;
 
-  useEffect(() => { arrived.current = new Set(); }, [destination?.lat, destination?.lng]);
+  useEffect(() => { arrived.current = new Set(); }, [destination?.lat, destination?.lng, wpKey]);
 
   useEffect(() => {
     const others = members.filter((m) => m.device_id !== selfDeviceId);
@@ -40,8 +42,15 @@ export function useRoomNotifications(
           if (notifyArrivals) toast.success(`🏁 ${m.nickname} a ajuns la destinație`);
         }
       }
+      if (m.is_driving && m.lat != null && m.lng != null) waypoints.forEach((w, i) => {
+        const key = `${m.id}:wp${i}`;
+        if (arrived.current.has(key) || haversineMeters(m.lat!, m.lng!, w.lat, w.lng) > arrivalRadiusM) return;
+        arrived.current.add(key);
+        if (notifyArrivals) toast(`📍 ${m.nickname} a ajuns la oprirea ${i + 1}: ${w.label}`);
+      });
     });
-  }, [members, selfDeviceId, destination, arrivalRadiusM, notifyArrivals, notifyDriverStarted]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [members, selfDeviceId, destination, arrivalRadiusM, notifyArrivals, notifyDriverStarted, wpKey]);
 
   // Signal-lost check
   useEffect(() => {

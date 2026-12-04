@@ -3,6 +3,7 @@ import { ChevronDown, ChevronUp, Copy, Crosshair, Flag, MessageCircle, Play, Sha
 import type { ReactNode } from "react";
 import { convertSpeed, formatDistanceUnit, formatEta, speedUnitLabel, type SpeedUnit } from "@/lib/geo";
 import type { RouteInfo } from "./LiveMap";
+import { formatManeuverDistance } from "@/lib/navigation";
 
 interface Props {
   driving: boolean; speed: number; hideSpeed: boolean; units: SpeedUnit;
@@ -14,15 +15,22 @@ interface Props {
   startDisabled?: boolean;
   voiceControls?: ReactNode;
   messageNotice?: ReactNode;
+  maneuver?: { instruction: string; distanceM: number } | null;
+  speedLimitKmh?: number | null;
 }
 
 export function DriveDock(p: Props) {
   return <section className="drive-dock" aria-label={p.driving ? "Cursă în desfășurare" : "Pregătirea cursei"}>
     <div className="mx-auto max-w-3xl px-4 pb-3 pt-3 sm:px-6">
+      {p.driving && p.maneuver && <div className="mb-3 flex items-center gap-3 rounded-lg bg-primary px-3 py-2 text-primary-foreground" role="status" aria-live="polite" aria-label="Următoarea manevră">
+        <span className="shrink-0 text-2xl font-bold tabular-nums">{formatManeuverDistance(p.maneuver.distanceM, p.units)}</span>
+        <span className="min-w-0 text-sm font-semibold leading-tight line-clamp-2">{p.maneuver.instruction}</span>
+      </div>}
       {p.driving ? <div className="mb-3 grid grid-cols-[104px_minmax(0,1fr)] items-center gap-4">
-        <div className="border-r border-border pr-3">
+        <div className="relative border-r border-border pr-3">
           <div className="text-[52px] font-bold leading-none tabular-nums" aria-label="Viteza ta">{p.hideSpeed ? "—" : Math.round(convertSpeed(p.speed, p.units))}</div>
           <div className="mt-1 text-xs font-medium text-muted-foreground">{speedUnitLabel(p.units)}</div>
+          {p.speedLimitKmh != null && <div className={`absolute -top-1 right-1 flex h-9 w-9 items-center justify-center rounded-full border-[3px] border-destructive bg-background text-xs font-bold tabular-nums ${!p.hideSpeed && p.speed > p.speedLimitKmh + 3 ? "animate-pulse text-destructive" : ""}`} aria-label={`Limita de viteză ${Math.round(convertSpeed(p.speedLimitKmh, p.units))}`}>{Math.round(convertSpeed(p.speedLimitKmh, p.units))}</div>}
         </div>
         <div className="min-w-0">
           <p className="mb-1 text-[10px] font-semibold uppercase text-primary">{p.nextStop ? "Următoarea oprire" : "Destinație"}</p>

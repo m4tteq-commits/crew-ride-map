@@ -33,6 +33,11 @@ import { useOnline } from "@/hooks/useOnline";
 import { useRoomNotifications } from "@/hooks/useRoomNotifications";
 import { SettingsDialog } from "@/components/SettingsDialog";
 import mapboxgl from "mapbox-gl";
+import { InviteDialog } from "@/components/InviteDialog";
+import { nextManeuver, externalNavUrl, isNightHour, canResumeTrip, type ActiveTrip } from "@/lib/navigation";
+import { QrCode, Navigation, LogOut } from "lucide-react";
+
+const ACTIVE_TRIP_KEY = "activeTrip";
 
 export default function Drive() {
   const { code } = useParams<{ code: string }>();
@@ -146,6 +151,15 @@ export default function Drive() {
   hideSpeedRef.current = hideSpeed;
   const speedLimitRef = useRef(speedLimit);
   speedLimitRef.current = speedLimit;
+  const roadLimitRef = useRef<number | null>(null);
+  const activeSavedRef = useRef(0);
+
+  const saveActiveTrip = () => {
+    if (!code) return;
+    const t: ActiveTrip = { code, tripId: tripIdRef.current, startedAt: tripStartRef.current, savedAt: Date.now(),
+      distanceM: tripDistanceRef.current, maxKmh: tripMaxRef.current, speedSum: tripSumRef.current, samples: tripCountRef.current };
+    setPref(ACTIVE_TRIP_KEY, t);
+  };
 
   const flushPoints = useCallback(async () => {
     const batch = pointBufferRef.current;
@@ -162,7 +176,8 @@ export default function Drive() {
     if (s.speedKmh >= cfg.stationaryKmh) lastMoveRef.current = Date.now();
 
     // Speed alert
-    const limit = speedLimitRef.current;
+    const road = cfg.speedLimitAlert ? roadLimitRef.current : null;
+    const limit = speedLimitRef.current != null && road != null ? Math.min(speedLimitRef.current, road) : speedLimitRef.current ?? road;
     if (limit) {
       if (s.speedKmh > limit && !overLimitRef.current) {
         overLimitRef.current = true;
@@ -184,6 +199,7 @@ export default function Drive() {
       tripSumRef.current += s.speedKmh;
       tripCountRef.current += 1;
       if (tripIdRef.current) pointBufferRef.current.push({ trip_id: tripIdRef.current, lat: s.lat, lng: s.lng, speed_kmh: s.speedKmh });
+      if (Date.now() - activeSavedRef.current > 5000) { activeSavedRef.current = Date.now(); saveActiveTrip(); }
     }
 
     // Adaptive write interval: rarer when stopped
@@ -303,6 +319,7 @@ export default function Drive() {
     tripStartRef.current = Date.now();
     drivingRef.current = true;
     transitionRef.current = false;
+    saveActiveTrip();
     setIsDriving(true);
     setSheetOpen(tripPresentation(true).groupExpanded);
     toast.success("Cursă pornită");
@@ -319,6 +336,7 @@ export default function Drive() {
     if (!drivingRef.current || transitionRef.current) return;
     transitionRef.current = true;
     drivingRef.current = false;
+    setPref(ACTIVE_TRIP_KEY, null);
     const endedAt = Date.now();
     const totals = tripSummary(tripDistanceRef.current, tripStartRef.current, endedAt, tripMaxRef.current);
     const tripId = tripIdRef.current;
@@ -370,10 +388,71 @@ export default function Drive() {
   const stopDriveRef = useRef<() => void>();
   stopDriveRef.current = stopDrive;
 
+  // Offer to continue a trip that was interrupted by closing the app.
+  const resumeOfferedRef = useRef(false);
+  useEffect(() => {
+    if (!memberId || !code || resumeOfferedRef.current) return;
+    resumeOfferedRef.current = true;
+    const saved = getPref<ActiveTrip | null>(ACTIVE_TRIP_KEY, null);
+    if (!saved) return;
+    if (!canResumeTrip(saved, code, Date.now())) { if (saved.code === code) setPref(ACTIVE_TRIP_KEY, null); return; }
+    toast("Ai o cursă întreruptă", {
+      description: "Aplicația s-a închis în timpul cursei.",
+      duration: 20000,
+      action: { label: "Continuă cursa", onClick: () => {
+        if (drivingRef.current) return;
+        tripIdRef.current = saved.tripId;
+        tripStartRef.current = saved.startedAt;
+        tripDistanceRef.current = saved.distanceM;
+        tripMaxRef.current = saved.maxKmh;
+        tripSumRef.current = saved.speedSum;
+        tripCountRef.current = saved.samples;
+        lastPointRef.current = null;
+        lastMoveRef.current = Date.now();
+        pointBufferRef.current = [];
+        drivingRef.current = true;
+        setIsDriving(true);
+        setSheetOpen(tripPresentation(true).groupExpanded);
+        toast.success("Cursa continuă");
+      } },
+      cancel: { label: "Renunță", onClick: () => setPref(ACTIVE_TRIP_KEY, null) },
+    });
+  }, [memberId, code]);
+
+  const myRoute = routes.find((r) => r.memberId === me?.id);
+  roadLimitRef.current = myRoute?.speedLimitKmh ?? null;
+  const maneuver = isDriving && settings.showDirections && myRoute?.steps && me?.lat != null && me?.lng != null
+    ? nextManeuver(myRoute.steps, { lat: me.lat, lng: me.lng }) : null;
+  const effectiveStyle: MapStyleKey = settings.autoNightMap && mapStyle === "navigation" && !isNightHour(new Date(now)) ? "day" : mapStyle;
+
+  // Read incoming text messages aloud while driving, when enabled.
+  const spokenRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!visibleNotification || !isDriving || !settings.speakMessages || visibleNotification.message_type === "voice") return;
+    if (spokenRef.current === visibleNotification.id || !("speechSynthesis" in window)) return;
+    spokenRef.current = visibleNotification.id;
+    const u = new SpeechSynthesisUtterance(`${visibleNotification.nickname}: ${visibleNotification.body}`);
+    u.lang = "ro-RO";
+    window.speechSynthesis.speak(u);
+  }, [visibleNotification, isDriving, settings.speakMessages]);
+
+  const [inviteOpen, setInviteOpen] = useState(false);
+  const openExternal = (app: "google" | "waze") => {
+    if (!destination) return;
+    window.open(externalNavUrl(app, destination, waypoints), "_blank", "noopener");
+  };
+  const leaveRoom = async () => {
+    if (drivingRef.current) { toast.error("Oprește cursa înainte să ieși din cameră."); return; }
+    if (!confirm("Ieși din această cameră? Prietenii nu te vor mai vedea pe hartă.")) return;
+    if (memberId) await supabase.from("members").delete().eq("id", memberId);
+    navigate("/rooms");
+  };
+
   useRoomNotifications(members, deviceId, destination, {
     arrivalRadiusM: settings.arrivalRadiusM,
     notifyArrivals: settings.notifyArrivals,
     notifyDriverStarted: settings.notifyDriverStarted,
+    waypoints,
   });
 
   const focusMember = (m: typeof members[number]) => {
@@ -487,7 +566,7 @@ export default function Drive() {
         onMapReady={(m) => { mapRef.current = m; }}
         onLongPress={handleLongPress}
         onRoutesUpdate={setRoutes}
-        mapStyle={mapStyle}
+        mapStyle={effectiveStyle}
         tilted={tilted && isDriving}
         units={settings.units}
         rotateWithHeading={settings.rotateWithHeading && isDriving}
@@ -506,6 +585,8 @@ export default function Drive() {
               <DropdownMenuTrigger asChild><Button size="icon" variant="ghost" aria-label="Mai mult" title="Mai mult"><MoreHorizontal /></Button></DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-60">
                 <DropdownMenuItem onClick={() => setDestDialogOpen(true)}><Flag /> Traseu</DropdownMenuItem>
+                {destination && <DropdownMenuItem onClick={() => openExternal("google")}><Navigation /> Deschide în Google Maps</DropdownMenuItem>}
+                {destination && <DropdownMenuItem onClick={() => openExternal("waze")}><Navigation /> Deschide în Waze</DropdownMenuItem>}
                 <DropdownMenuItem onClick={fitAll}><Users /> Vezi tot grupul</DropdownMenuItem>
                 <DropdownMenuItem onClick={cycleStyle}><Layers /> Schimbă stilul hărții</DropdownMenuItem>
                 <DropdownMenuItem onClick={toggleTilt}><Box /> Vedere 3D {tilted ? "· pornită" : "· oprită"}</DropdownMenuItem>
@@ -514,9 +595,11 @@ export default function Drive() {
                 <DropdownMenuItem onClick={() => setBoardOpen(true)}><Trophy /> Clasament și curse comune</DropdownMenuItem>
                 <DropdownMenuItem onClick={() => setSettingsOpen(true)}><Bell /> Setări</DropdownMenuItem>
                 <DropdownMenuSeparator />
+                <DropdownMenuItem onClick={() => setInviteOpen(true)}><QrCode /> Invită cu cod QR</DropdownMenuItem>
                 <DropdownMenuItem onClick={copyCode}><Copy /> Copiază codul camerei</DropdownMenuItem>
                 <DropdownMenuItem onClick={shareRoom}><Share2 /> Trimite link</DropdownMenuItem>
                 <DropdownMenuItem onClick={() => setProfileOpen(true)}><UserRound /> Profil și deconectare</DropdownMenuItem>
+                <DropdownMenuItem onClick={leaveRoom} className="text-destructive focus:text-destructive"><LogOut /> Ieși din cameră</DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
           </div>
@@ -536,7 +619,7 @@ export default function Drive() {
       <div ref={dockRef} className="absolute inset-x-0 bottom-0">
         <DriveDock driving={isDriving} speed={me?.speed_kmh ?? 0} hideSpeed={hideSpeed || (isDriving && (!me || positionFreshness(me.last_update, me.lat != null && me.lng != null, now).stale))} units={settings.units} startDisabled={!memberId}
           destination={destination ? destination.label ?? "Punct ales" : null} nextStop={isDriving ? waypoints[0]?.label : undefined}
-          route={routes.find((r) => r.memberId === me?.id)} code={code} count={members.length}
+          route={myRoute} maneuver={maneuver} speedLimitKmh={settings.showSpeedLimit ? myRoute?.speedLimitKmh ?? null : null} code={code} count={members.length}
           liveCount={members.filter(m => m.is_driving && !positionFreshness(m.last_update, m.lat != null && m.lng != null, now).stale).length}
           expanded={sheetOpen} onExpand={() => setSheetOpen(!sheetOpen)} onStart={startDrive} onStop={stopDrive}
           onCenter={centerSelf} onChat={() => setChatOpen(true)} onRoute={() => setDestDialogOpen(true)} onCopy={copyCode} onShare={shareRoom}
@@ -629,6 +712,7 @@ export default function Drive() {
         origin={me?.lat != null && me?.lng != null ? `${me.lat.toFixed(4)}, ${me.lng.toFixed(4)}` : undefined}
       />
 
+      {code && <InviteDialog open={inviteOpen} onOpenChange={setInviteOpen} code={code} onShare={shareRoom} onCopy={copyCode} />}
       <SettingsDialog
         open={settingsOpen}
         onOpenChange={setSettingsOpen}

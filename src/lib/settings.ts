@@ -17,6 +17,9 @@ export interface AppSettings {
   rotateWithHeading: boolean;
   followSelfDefault: boolean;
   showOthersRoutes: boolean;
+  autoNightMap: boolean;
+  showDirections: boolean;
+  showSpeedLimit: boolean;
   // Trip
   autoStopMin: number | null; // null = never
   arrivalRadiusM: number;
@@ -31,6 +34,8 @@ export interface AppSettings {
   notifyRouteChanges: boolean;
   notifyArrivals: boolean;
   notifyDriverStarted: boolean;
+  speakMessages: boolean;
+  speedLimitAlert: boolean;
   // Privacy
   approxLocation: boolean;
   hideWhenStopped: boolean;
@@ -46,6 +51,9 @@ export const DEFAULT_SETTINGS: AppSettings = {
   rotateWithHeading: false,
   followSelfDefault: true,
   showOthersRoutes: true,
+  autoNightMap: true,
+  showDirections: true,
+  showSpeedLimit: true,
   autoStopMin: 10,
   arrivalRadiusM: 100,
   keepScreenOn: true,
@@ -58,6 +66,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   notifyRouteChanges: true,
   notifyArrivals: true,
   notifyDriverStarted: true,
+  speakMessages: false,
+  speedLimitAlert: false,
   approxLocation: false,
   hideWhenStopped: false,
 };

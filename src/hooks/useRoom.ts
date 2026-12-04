@@ -37,10 +37,15 @@ export function useRoom(roomId: string | null) {
         { event: "UPDATE", schema: "public", table: "rooms", filter: `id=eq.${roomId}` },
         (payload) => setRoom(payload.new as unknown as Room)
       )
-      .subscribe();
+      .subscribe((status) => { if (status === "SUBSCRIBED") load(); });
+    const resync = () => { if (document.visibilityState === "visible" && navigator.onLine) load(); };
+    window.addEventListener("online", resync);
+    document.addEventListener("visibilitychange", resync);
 
     return () => {
       cancelled = true;
+      window.removeEventListener("online", resync);
+      document.removeEventListener("visibilitychange", resync);
       supabase.removeChannel(channel);
     };
   }, [roomId]);

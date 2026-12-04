@@ -54,10 +54,19 @@ export function useRoomMembers(roomId: string | null) {
           });
         }
       )
-      .subscribe();
+      .subscribe((status) => {
+        // After a reconnect (tunnel, network change) reload to catch updates missed while offline.
+        if (status === "SUBSCRIBED") load();
+      });
+
+    const resync = () => { if (document.visibilityState === "visible" && navigator.onLine) load(); };
+    window.addEventListener("online", resync);
+    document.addEventListener("visibilitychange", resync);
 
     return () => {
       cancelled = true;
+      window.removeEventListener("online", resync);
+      document.removeEventListener("visibilitychange", resync);
       supabase.removeChannel(channel);
     };
   }, [roomId]);

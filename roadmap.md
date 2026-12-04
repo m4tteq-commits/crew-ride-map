@@ -18,3 +18,16 @@
 - [x] Înregistrare, previzualizare și ascultare pe ecranul de condus, cu acces privat pentru cameră.
 - [x] Notificări discrete și selecție text/voce în setări.
 - [x] 42 de teste trecute; microfon simulat, clip salvat și ascultat între două conturi, refuz pentru nemembru, notificări și filtre text/voce verificate pe telefon și calculator.
+# Îmbunătățiri finale
+- [x] Reconectare automată la actualizările live după pierderea semnalului.
+- [x] Continuarea unei curse întrerupte (în aceeași cameră, până la 2 ore).
+- [x] Indicații pas cu pas, recalculare la ieșirea de pe traseu, limită de viteză cu alertă opțională.
+- [x] Notificări la sosirea prietenilor la fiecare oprire; deschidere în Google Maps / Waze.
+- [x] Hartă de zi/noapte automată, citirea cu voce a mesajelor text (opțional).
+- [x] Invitație cu cod QR, ieșire din cameră.
+- [x] Traseu colorat după viteză și export GPX în istoric, filtru 30 de zile.
+- [x] Ghid la prima deschidere cu explicarea permisiunilor.
+- [x] Ștergerea automată a mesajelor text mai vechi de 7 zile.
+- [ ] Urmărire cu ecranul blocat — necesită aplicația instalată pe telefon (Android/iOS) pentru testare.
+- [ ] Rol de organizator (eliminare membri, blocarea traseului) — aștept decizia lui Matteo dacă e dorit.
+- [ ] Coadă offline pentru mesaje și împărțirea ecranului de condus în părți mai mici.

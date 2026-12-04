@@ -143,6 +143,9 @@ export function SettingsDialog(p: Props) {
             <SwitchRow id="rotate" label="Rotește harta după direcție" hint="Direcția de mers e mereu în sus." checked={s.rotateWithHeading} onChange={(v) => update({ rotateWithHeading: v })} />
             <SwitchRow id="follow" label="Urmărește-mă automat" hint="Harta te ține în centru când deschizi camera." checked={s.followSelfDefault} onChange={(v) => update({ followSelfDefault: v })} />
             <SwitchRow id="others-routes" label="Arată traseele prietenilor" checked={s.showOthersRoutes} onChange={(v) => update({ showOthersRoutes: v })} />
+            <SwitchRow id="auto-night" label="Hartă de zi / noapte automată" hint="Cu stilul Navigație, harta e luminoasă ziua și întunecată între 20:00 și 7:00." checked={s.autoNightMap} onChange={(v) => update({ autoNightMap: v })} />
+            <SwitchRow id="directions" label="Indicații pas cu pas" hint="Următoarea manevră apare în timpul cursei, când ai destinație." checked={s.showDirections} onChange={(v) => update({ showDirections: v })} />
+            <SwitchRow id="speed-limit" label="Arată limita de viteză" hint="Când drumul are limita cunoscută." checked={s.showSpeedLimit} onChange={(v) => update({ showSpeedLimit: v })} />
           </>)}
 
           {section("trip", <Car className="h-4 w-4" />, "Cursă", <>
@@ -164,6 +167,7 @@ export function SettingsDialog(p: Props) {
               <SliderRow label="Limită" value={Math.round(convertSpeed(p.speedLimit, s.units))} min={s.units === "mph" ? 15 : 20} max={s.units === "mph" ? 155 : 250} step={5} suffix={unit}
                 onChange={(v) => p.onSpeedLimitChange(s.units === "mph" ? Math.round(v * 1.609344) : v)} />
             )}
+            <SwitchRow id="limit-alert" label="Alertă la limita drumului" hint="Te avertizăm când depășești limita drumului curent." checked={s.speedLimitAlert} onChange={(v) => update({ speedLimitAlert: v })} />
             <SwitchRow id="alert-sound" label="Sunet la alertă" checked={s.alertSound} onChange={(v) => update({ alertSound: v })} />
             <SwitchRow id="alert-vibrate" label="Vibrație" checked={s.alertVibrate} onChange={(v) => update({ alertVibrate: v })} />
             <SwitchRow id="n-msg" label="Notificări pentru mesaje" checked={s.notifyMessages} onChange={(v) => update({ notifyMessages: v })} />
@@ -171,6 +175,7 @@ export function SettingsDialog(p: Props) {
               <p className="text-xs font-semibold text-muted-foreground">În timpul cursei</p>
               <SwitchRow id="n-driving-text" label="Semnalează mesaje text" checked={s.drivingNotifyText} onChange={(v) => update({ drivingNotifyText: v })} />
               <SwitchRow id="n-driving-voice" label="Semnalează mesaje vocale" checked={s.drivingNotifyVoice} onChange={(v) => update({ drivingNotifyVoice: v })} />
+              <SwitchRow id="speak-msg" label="Citește mesajele text cu voce" hint="Nu trebuie să te uiți la ecran." checked={s.speakMessages} onChange={(v) => update({ speakMessages: v })} />
             </div>}
             <SwitchRow id="n-route" label="Schimbări de traseu" checked={s.notifyRouteChanges} onChange={(v) => update({ notifyRouteChanges: v })} />
             <SwitchRow id="n-arrive" label="Prieten ajuns la destinație" checked={s.notifyArrivals} onChange={(v) => update({ notifyArrivals: v })} />

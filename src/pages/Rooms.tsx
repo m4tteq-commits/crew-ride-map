@@ -6,6 +6,7 @@ import { Card } from "@/components/ui/card";
 import { generateRoomCode, getProfile, setRoomCode } from "@/lib/device";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
+import { OnboardingDialog } from "@/components/OnboardingDialog";
 import { Plus, LogIn, History, ArrowLeft } from "lucide-react";
 
 export default function Rooms() {
@@ -54,6 +55,7 @@ export default function Rooms() {
 
   return (
     <div className="min-h-screen p-6 safe-top safe-bottom">
+      <OnboardingDialog />
       <div className="mx-auto max-w-md">
         <button
           onClick={() => navigate("/")}

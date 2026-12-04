@@ -2,13 +2,15 @@ import { useEffect, useRef, useState } from "react";
 import mapboxgl from "mapbox-gl";
 import "mapbox-gl/dist/mapbox-gl.css";
 import { Member } from "@/hooks/useRoomMembers";
+import { isOffRoute, speedLimitKmh, type RouteStep } from "@/lib/navigation";
 import { positionFreshness, shouldRefetchRoute, speedLevel, convertSpeed, speedUnitLabel, type SpeedUnit } from "@/lib/geo";
 
-export type MapStyleKey = "dark" | "satellite" | "navigation";
+export type MapStyleKey = "dark" | "satellite" | "navigation" | "day";
 const STYLES: Record<MapStyleKey, string> = {
   dark: "mapbox://styles/mapbox/dark-v11",
   satellite: "mapbox://styles/mapbox/satellite-streets-v12",
   navigation: "mapbox://styles/mapbox/navigation-night-v1",
+  day: "mapbox://styles/mapbox/navigation-day-v1",
 };
 
 interface Destination {
@@ -21,6 +23,12 @@ export interface RouteInfo {
   memberId: string;
   distanceM: number;
   durationS: number;
+  /** Turn-by-turn steps, only for the signed-in driver's own route. */
+  steps?: RouteStep[];
+  /** Route line as [lng, lat] pairs, only for the own route. */
+  coords?: [number, number][];
+  /** Speed limit at the start of the route (current road), km/h. */
+  speedLimitKmh?: number | null;
 }
 
 interface Props {
@@ -334,17 +342,25 @@ export function LiveMap({ token, now, cameraPadding, members, selfDeviceId, foll
           if (m.lat == null || m.lng == null) return null;
           const cached = routeCacheRef.current[m.id];
           if (cached && cached.destKey === destKey &&
-              !shouldRefetchRoute(cached, { lat: m.lat, lng: m.lng, at: now })) {
+              !shouldRefetchRoute(cached, { lat: m.lat, lng: m.lng, at: now }) &&
+              !(cached.info.coords && isOffRoute({ lat: m.lat, lng: m.lng }, cached.info.coords))) {
             return { feature: cached.feature, info: cached.info };
           }
           try {
-            const url = `https://api.mapbox.com/directions/v5/mapbox/driving/${m.lng},${m.lat};${wpPath ? wpPath + ";" : ""}${destination.lng},${destination.lat}?geometries=geojson&overview=full&access_token=${token}`;
+            const url = `https://api.mapbox.com/directions/v5/mapbox/driving/${m.lng},${m.lat};${wpPath ? wpPath + ";" : ""}${destination.lng},${destination.lat}?geometries=geojson&overview=full${m.device_id === selfDeviceId ? "&steps=true&language=ro&annotations=maxspeed" : ""}&access_token=${token}`;
             const res = await fetch(url);
             const data = await res.json();
             const route = data.routes?.[0];
             if (!route) return null;
             const feature = { type: "Feature" as const, properties: { color: m.color, self: m.device_id === selfDeviceId }, geometry: route.geometry };
             const info: RouteInfo = { memberId: m.id, distanceM: route.distance, durationS: route.duration };
+            if (m.device_id === selfDeviceId) {
+              info.coords = route.geometry?.coordinates;
+              info.steps = (route.legs ?? []).flatMap((l: any) => (l.steps ?? []).map((st: any) => ({
+                instruction: st.maneuver?.instruction ?? "", lng: st.maneuver?.location?.[0], lat: st.maneuver?.location?.[1],
+              }))).filter((st: RouteStep) => st.instruction && st.lat != null);
+              info.speedLimitKmh = speedLimitKmh(route.legs?.[0]?.annotation?.maxspeed?.[0]);
+            }
             routeCacheRef.current[m.id] = { lat: m.lat, lng: m.lng, at: now, feature, info, destKey };
             return { feature, info };
           } catch {

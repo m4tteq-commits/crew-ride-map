@@ -4,7 +4,11 @@
 - Trip points are buffered and inserted in batches (flush every 10s and on stop); why: fewer writes, less battery.
 - Member position writes use `writeIntervalMs` (adaptive by speed); why: save data when stopped.
 - Per-device preferences live in localStorage: map style/tilt/hide speed/speed alert via `getPref/setPref`, all other app settings in `src/lib/settings.ts` (`useSettings`, defaults equal the former constants); why: settings are per phone, no DB change.
-- Stale members (idle >1h) are deleted when someone joins a room, not by cron; why: avoid polling cost.
+- Stale members (idle >1h) and text messages older than 7 days are deleted in `cleanup_stale_members` when someone joins a room, not by cron; why: avoid polling cost (voice clips stay, storage can't be cleaned from SQL).
+
+- Turn-by-turn steps, off-route detection, external nav links, night style and GPX live in `src/lib/navigation.ts`; only the own route requests steps/maxspeed; why: keep Directions payloads small and logic testable.
+- An interrupted trip is kept in the `activeTrip` pref and offered for resume in the same room within 2 h; why: no DB polling, survives accidental closes.
+- Realtime hooks reload on SUBSCRIBED, `online` and visibility; why: catch updates missed in tunnels.
 
 ## Auth & access
 - App requires sign-in (email or Google) via a gate in App.tsx; why: database rules scope data to the signed-in account.

@@ -22,9 +22,13 @@ export function useRoomMessages(roomId: string | null, selfUserId: string | null
     setNotification(null);
     if (!roomId) return;
     let cancelled = false;
-    supabase.from("room_messages").select("*").eq("room_id", roomId)
+    const load = () => supabase.from("room_messages").select("*").eq("room_id", roomId)
       .order("created_at", { ascending: false }).limit(20)
       .then(({ data }) => { if (!cancelled && data) setMessages(prev => mergeMessages(prev, data as RoomMessage[])); });
+    load();
+    const resync = () => { if (document.visibilityState === "visible" && navigator.onLine) load(); };
+    window.addEventListener("online", resync);
+    document.addEventListener("visibilitychange", resync);
     const ch = supabase.channel(`room-msgs-${roomId}`)
       .on("postgres_changes", { event: "INSERT", schema: "public", table: "room_messages", filter: `room_id=eq.${roomId}` },
         (p) => {
@@ -38,8 +42,13 @@ export function useRoomMessages(roomId: string | null, selfUserId: string | null
             if (cfg.alertVibrate) navigator.vibrate?.(80);
           }
         })
-      .subscribe();
-    return () => { cancelled = true; supabase.removeChannel(ch); };
+      .subscribe((status) => { if (status === "SUBSCRIBED") load(); });
+    return () => {
+      cancelled = true;
+      window.removeEventListener("online", resync);
+      document.removeEventListener("visibilitychange", resync);
+      supabase.removeChannel(ch);
+    };
   }, [roomId, selfUserId]);
   const sendMessage = async (body: string, nickname: string): Promise<boolean> => {
     const text = body.trim().slice(0, 120);

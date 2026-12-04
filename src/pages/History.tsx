@@ -23,11 +23,11 @@ export default function History() {
   const [trips, setTrips] = useState<Trip[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
   const [params, setParams] = useSearchParams();
-  const range = (params.get("range") ?? "all") as "day" | "week" | "all";
+  const range = (params.get("range") ?? "all") as "day" | "week" | "month" | "all";
 
   const visible = useMemo(() => {
     if (range === "all") return trips;
-    const cutoff = Date.now() - (range === "day" ? 86400_000 : 7 * 86400_000);
+    const cutoff = Date.now() - (range === "day" ? 1 : range === "week" ? 7 : 30) * 86400_000;
     return trips.filter((t) => new Date(t.started_at).getTime() >= cutoff);
   }, [trips, range]);
   const totals = useMemo(() => ({
@@ -66,7 +66,7 @@ export default function History() {
         <h1 className="mb-4 text-2xl font-bold">Istoric trasee</h1>
 
         <div className="mb-4 flex gap-2">
-          {([["day", "Azi"], ["week", "7 zile"], ["all", "Tot"]] as const).map(([k, label]) => (
+          {([["day", "Azi"], ["week", "7 zile"], ["month", "30 zile"], ["all", "Tot"]] as const).map(([k, label]) => (
             <Button
               key={k}
               size="sm"
