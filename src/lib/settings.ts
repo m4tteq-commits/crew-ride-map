@@ -90,3 +90,33 @@ export function useSettings() {
   const reset = () => saveSettings(DEFAULT_SETTINGS);
   return { settings, update, reset };
 }
+
+export type PresetKey = "urban" | "highway" | "battery";
+
+/** Quick combinations of GPS and map settings. */
+export const PRESETS: Record<PresetKey, { label: string; hint: string; values: Partial<AppSettings> }> = {
+  urban: {
+    label: "Oraș",
+    hint: "Precizie mare, reacție rapidă la opriri",
+    values: { precisionMode: "max", maxAccuracyM: 20, smoothing: "light", stationaryKmh: 3, writeIntervalS: 2, rotateWithHeading: true, followSelfDefault: true },
+  },
+  highway: {
+    label: "Autostradă",
+    hint: "Viteză stabilă, puncte mai tolerante",
+    values: { precisionMode: "balanced", maxAccuracyM: 40, smoothing: "strong", stationaryKmh: 5, writeIntervalS: null, rotateWithHeading: false, followSelfDefault: true },
+  },
+  battery: {
+    label: "Baterie",
+    hint: "GPS economic, trimitere rară",
+    values: { precisionMode: "battery", maxAccuracyM: 60, smoothing: "strong", stationaryKmh: 5, writeIntervalS: 10, rotateWithHeading: false, keepScreenOn: false },
+  },
+};
+
+export function applyPreset(s: AppSettings, key: PresetKey): AppSettings {
+  return { ...s, ...PRESETS[key].values };
+}
+
+export function activePreset(s: AppSettings): PresetKey | null {
+  return (Object.keys(PRESETS) as PresetKey[]).find((k) =>
+    Object.entries(PRESETS[k].values).every(([f, v]) => s[f as keyof AppSettings] === v)) ?? null;
+}

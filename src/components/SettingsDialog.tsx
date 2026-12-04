@@ -6,8 +6,9 @@ import { Label } from "@/components/ui/label";
 import { Slider } from "@/components/ui/slider";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Crosshair, Map as MapIcon, Car, Bell, Shield, RotateCcw } from "lucide-react";
-import { useSettings } from "@/lib/settings";
+import { Crosshair, Map as MapIcon, Building2, Gauge, BatteryLow, Car, Bell, Shield, RotateCcw } from "lucide-react";
+import { useSettings, PRESETS, applyPreset, activePreset, getSettings, saveSettings, type PresetKey } from "@/lib/settings";
+import { toast } from "sonner";
 import { convertSpeed, speedUnitLabel } from "@/lib/geo";
 import type { MapStyleKey } from "@/components/LiveMap";
 
@@ -84,6 +85,29 @@ export function SettingsDialog(p: Props) {
           <DialogTitle>Setări</DialogTitle>
           <DialogDescription>Precizie, hartă, cursă, alerte și confidențialitate. Se salvează pe acest telefon.</DialogDescription>
         </DialogHeader>
+
+        <div>
+          <p className="mb-2 text-sm font-semibold">Presetări rapide</p>
+          <div className="grid grid-cols-3 gap-2">
+            {(Object.keys(PRESETS) as PresetKey[]).map((k) => {
+              const Icon = k === "urban" ? Building2 : k === "highway" ? Gauge : BatteryLow;
+              const on = activePreset(s) === k;
+              return (
+                <button
+                  key={k}
+                  type="button"
+                  aria-pressed={on}
+                  onClick={() => { saveSettings(applyPreset(getSettings(), k)); toast.success(`Presetare „${PRESETS[k].label}” aplicată`); }}
+                  className={`flex flex-col items-center gap-1 rounded-xl border p-2 text-center transition-colors ${on ? "border-primary bg-primary/15 text-primary" : "border-border hover:bg-accent"}`}
+                >
+                  <Icon className="h-5 w-5" />
+                  <span className="text-xs font-semibold">{PRESETS[k].label}</span>
+                  <span className="text-[10px] leading-tight text-muted-foreground">{PRESETS[k].hint}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
 
         <Accordion type="multiple" defaultValue={["precision"]}>
           {section("precision", <Crosshair className="h-4 w-4" />, "Precizie GPS", <>
