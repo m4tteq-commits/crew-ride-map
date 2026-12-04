@@ -45,6 +45,7 @@ export function OptimizeStopsDialog({ open, onOpenChange, destination, stops, or
       return;
     }
     setResult(data);
+    window.__lovableEvents?.track?.("project.stop_order_requested", { stop_count: stops.length, preference_count: prefs.length });
   };
 
   const reasonFor = (i: number) => result?.explanations.find((e) => e.index === i)?.reason;

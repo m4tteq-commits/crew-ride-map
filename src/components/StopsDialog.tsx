@@ -46,6 +46,7 @@ export function StopsDialog({ open, onOpenChange, defaultDestination, origin }: 
       return;
     }
     setResult(data);
+    window.__lovableEvents?.track?.("project.stop_recommendations_requested", { preference_count: prefs.length });
   };
 
   return (

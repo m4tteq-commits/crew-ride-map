@@ -14,3 +14,4 @@
 - Room waypoints are a `rooms.waypoints` jsonb array (max 5, in route order); why: same access rules as the destination.
 - Weekly leaderboard is the `weekly_leaderboard` RPC (security definer, room members only); why: trips stay owner-only.
 - AI stop-order optimisation runs in the `optimize-stops` edge function and only reorders `rooms.waypoints` after the user taps Apply; why: the server validates the AI order is a permutation.
+- Route-change notifications compare rooms realtime updates and skip changes where `route_changed_by` is the current user; why: the author should not be notified of their own edit.

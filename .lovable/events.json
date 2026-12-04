@@ -1,0 +1,89 @@
+{
+  "schema_version": 1,
+  "events": {
+    "project.stop_order_applied": {
+      "event_schema_version": 1,
+      "description": "A driver applied the AI-recommended stop order for the whole room.",
+      "privacy": {
+        "contains_pii": false,
+        "purpose": "product_analytics"
+      },
+      "properties_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "stop_count": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "stop_count"
+        ],
+        "type": "object"
+      }
+    },
+    "project.stop_order_requested": {
+      "event_schema_version": 1,
+      "description": "A driver received an AI-recommended order for the route stops.",
+      "privacy": {
+        "contains_pii": false,
+        "purpose": "product_analytics"
+      },
+      "properties_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "preference_count": {
+            "type": "integer"
+          },
+          "stop_count": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "stop_count",
+          "preference_count"
+        ],
+        "type": "object"
+      }
+    },
+    "project.stop_recommendations_requested": {
+      "event_schema_version": 1,
+      "description": "A driver received AI recommendations for stops along the route.",
+      "privacy": {
+        "contains_pii": false,
+        "purpose": "product_analytics"
+      },
+      "properties_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "preference_count": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "preference_count"
+        ],
+        "type": "object"
+      }
+    },
+    "project.waypoint_added": {
+      "event_schema_version": 1,
+      "description": "A driver added a stop to the room's route.",
+      "privacy": {
+        "contains_pii": false,
+        "purpose": "product_analytics"
+      },
+      "properties_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "waypoint_count": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "waypoint_count"
+        ],
+        "type": "object"
+      }
+    }
+  }
+}

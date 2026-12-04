@@ -10,6 +10,9 @@ export interface Room {
   dest_set_by: string | null;
   dest_updated_at: string | null;
   waypoints: Waypoint[];
+  route_changed_by: string | null;
+  route_changed_by_name: string | null;
+  route_change_kind: string | null;
 }
 
 export interface Waypoint { lat: number; lng: number; label: string }

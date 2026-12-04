@@ -124,6 +124,9 @@ export type Database = {
           dest_set_by: string | null
           dest_updated_at: string | null
           id: string
+          route_change_kind: string | null
+          route_changed_by: string | null
+          route_changed_by_name: string | null
           waypoints: NonNullable<Json>
         }
         ComputedFields: never
@@ -137,6 +140,9 @@ export type Database = {
           dest_set_by?: string | null
           dest_updated_at?: string | null
           id?: string
+          route_change_kind?: string | null
+          route_changed_by?: string | null
+          route_changed_by_name?: string | null
           waypoints?: NonNullable<Json>
         }
         Update: {
@@ -149,6 +155,9 @@ export type Database = {
           dest_set_by?: string | null
           dest_updated_at?: string | null
           id?: string
+          route_change_kind?: string | null
+          route_changed_by?: string | null
+          route_changed_by_name?: string | null
           waypoints?: NonNullable<Json>
         }
         Relationships: []

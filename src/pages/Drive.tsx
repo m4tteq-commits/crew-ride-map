@@ -201,11 +201,36 @@ export default function Drive() {
   const { session } = useAuth();
   const messages = useRoomMessages(roomId, session?.user.id ?? null);
   const waypoints = room?.waypoints ?? [];
-  const saveWaypoints = async (next: typeof waypoints) => {
-    if (!roomId) return;
-    const { error } = await supabase.from("rooms").update({ waypoints: next as unknown as Json }).eq("id", roomId);
-    if (error) toast.error("Nu s-a putut salva oprirea");
+  const changedBy = () => ({ route_changed_by: session?.user.id ?? null, route_changed_by_name: profile.nickname });
+  const saveWaypoints = async (next: typeof waypoints, kind: string) => {
+    if (!roomId) return false;
+    const { error } = await supabase.from("rooms").update({
+      waypoints: next as unknown as Json, ...changedBy(), route_change_kind: kind,
+    }).eq("id", roomId);
+    if (error) { toast.error("Nu s-a putut salva oprirea"); return false; }
+    return true;
   };
+
+  // Notify when someone else changes the route
+  const routeSigRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!room) return;
+    const sig = JSON.stringify([room.dest_lat, room.dest_lng, room.waypoints]);
+    const prev = routeSigRef.current;
+    routeSigRef.current = sig;
+    if (prev === null || prev === sig) return;
+    if (!room.route_changed_by || room.route_changed_by === session?.user.id) return;
+    const who = room.route_changed_by_name ?? "Cineva";
+    const msg: Record<string, string> = {
+      reorder: `${who} a aplicat o ordine nouă a opririlor`,
+      waypoint_add: `${who} a adăugat o oprire pe traseu`,
+      waypoint_remove: `${who} a eliminat o oprire de pe traseu`,
+      destination: `${who} a schimbat destinația: ${room.dest_label ?? ""}`,
+      destination_clear: `${who} a șters destinația`,
+    };
+    toast(`🗺️ ${msg[room.route_change_kind ?? ""] ?? `${who} a modificat traseul`}`);
+    navigator.vibrate?.(150);
+  }, [room, session?.user.id]);
   const me = useMemo(() => members.find((m) => m.device_id === deviceId), [members, deviceId]);
   const others = useMemo(() => members.filter((m) => m.device_id !== deviceId), [members, deviceId]);
   const sortedMembers = useMemo(() => {
@@ -328,6 +353,7 @@ export default function Drive() {
       dest_lng: lng,
       dest_label: label,
       dest_set_by: profile.nickname,
+      ...changedBy(), route_change_kind: "destination",
       dest_updated_at: new Date().toISOString(),
     }).eq("id", roomId);
     if (error) toast.error("Nu s-a putut salva destinația");
@@ -339,6 +365,7 @@ export default function Drive() {
     await supabase.from("rooms").update({
       dest_lat: null, dest_lng: null, dest_label: null,
       dest_set_by: null, dest_updated_at: new Date().toISOString(),
+      waypoints: [], ...changedBy(), route_change_kind: "destination_clear",
     }).eq("id", roomId);
     toast.success("Destinație ștearsă");
   };
@@ -537,10 +564,15 @@ export default function Drive() {
         proximity={me?.lat != null && me?.lng != null ? { lat: me.lat, lng: me.lng } : null}
         currentLabel={destination?.label}
         onPick={(lat, lng, label) => setDestination(lat, lng, label)}
-        onClear={() => { clearDestination(); saveWaypoints([]); }}
+        onClear={clearDestination}
         waypoints={waypoints}
-        onAddWaypoint={(lat, lng, label) => { saveWaypoints([...waypoints, { lat, lng, label }]); toast.success("Oprire adăugată"); }}
-        onRemoveWaypoint={(i) => saveWaypoints(waypoints.filter((_, j) => j !== i))}
+        onAddWaypoint={async (lat, lng, label) => {
+          if (await saveWaypoints([...waypoints, { lat, lng, label }], "waypoint_add")) {
+            toast.success("Oprire adăugată");
+            window.__lovableEvents?.track?.("project.waypoint_added", { waypoint_count: waypoints.length + 1 });
+          }
+        }}
+        onRemoveWaypoint={(i) => saveWaypoints(waypoints.filter((_, j) => j !== i), "waypoint_remove")}
         onOptimize={() => { setDestDialogOpen(false); setOptimizeOpen(true); }}
       />
 
@@ -551,7 +583,12 @@ export default function Drive() {
         destination={destination ? { lat: destination.lat, lng: destination.lng, label: destination.label ?? "Destinație" } : null}
         stops={waypoints}
         origin={me?.lat != null && me?.lng != null ? { lat: me.lat, lng: me.lng } : null}
-        onApply={(ordered) => { saveWaypoints(ordered); toast.success("Ordinea opririlor a fost actualizată"); }}
+        onApply={async (ordered) => {
+          if (await saveWaypoints(ordered, "reorder")) {
+            toast.success("Ordinea opririlor a fost actualizată");
+            window.__lovableEvents?.track?.("project.stop_order_applied", { stop_count: ordered.length });
+          }
+        }}
       />
       <LeaderboardDialog open={boardOpen} onOpenChange={setBoardOpen} roomId={roomId} />
 
