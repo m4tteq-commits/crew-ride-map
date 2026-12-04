@@ -1,3 +1,4 @@
+import type { Json } from "@/integrations/supabase/types";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
@@ -10,9 +11,13 @@ import { MapboxTokenPrompt } from "@/components/MapboxTokenPrompt";
 import { SpeedBadge } from "@/components/SpeedBadge";
 import { DestinationDialog } from "@/components/DestinationDialog";
 import { StopsDialog } from "@/components/StopsDialog";
+import { QuickChatDialog } from "@/components/QuickChatDialog";
+import { LeaderboardDialog } from "@/components/LeaderboardDialog";
+import { useRoomMessages } from "@/hooks/useRoomMessages";
+import { useAuth } from "@/hooks/useAuth";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { ArrowLeft, Crosshair, Users, Play, Square, Copy, MapPin, Flag, Share2, Layers, WifiOff, ChevronDown, ChevronUp, EyeOff, Eye, Bell, LocateOff, Box, Sparkles } from "lucide-react";
+import { ArrowLeft, Crosshair, Users, Play, Square, Copy, MapPin, Flag, Share2, Layers, WifiOff, ChevronDown, ChevronUp, EyeOff, Eye, Bell, LocateOff, Box, Sparkles, MessageCircle, Trophy } from "lucide-react";
 import { toast } from "sonner";
 import { haversineMeters, formatDistance, formatEta, writeIntervalMs, ARRIVED_RADIUS_M, AUTO_STOP_IDLE_MS, STATIONARY_KMH } from "@/lib/geo";
 import type { RouteInfo, MapStyleKey } from "@/components/LiveMap";
@@ -189,6 +194,16 @@ export default function Drive() {
   }, [memberId]);
 
   const [stopsOpen, setStopsOpen] = useState(false);
+  const [chatOpen, setChatOpen] = useState(false);
+  const [boardOpen, setBoardOpen] = useState(false);
+  const { session } = useAuth();
+  const messages = useRoomMessages(roomId, session?.user.id ?? null);
+  const waypoints = room?.waypoints ?? [];
+  const saveWaypoints = async (next: typeof waypoints) => {
+    if (!roomId) return;
+    const { error } = await supabase.from("rooms").update({ waypoints: next as unknown as Json }).eq("id", roomId);
+    if (error) toast.error("Nu s-a putut salva oprirea");
+  };
   const me = useMemo(() => members.find((m) => m.device_id === deviceId), [members, deviceId]);
   const others = useMemo(() => members.filter((m) => m.device_id !== deviceId), [members, deviceId]);
   const sortedMembers = useMemo(() => {
@@ -346,6 +361,7 @@ export default function Drive() {
         selfDeviceId={deviceId}
         followSelf={followSelf}
         destination={destination}
+          waypoints={waypoints}
         onMapReady={(m) => { mapRef.current = m; }}
         onLongPress={handleLongPress}
         onRoutesUpdate={setRoutes}
@@ -401,6 +417,12 @@ export default function Drive() {
             </Button>
             <Button size="icon" variant="secondary" onClick={() => setStopsOpen(true)} className="rounded-full shadow-card" aria-label="Opriri recomandate">
               <Sparkles className="h-4 w-4" />
+            </Button>
+            <Button size="icon" variant="secondary" onClick={() => setChatOpen(true)} className="rounded-full shadow-card" aria-label="Mesaj rapid">
+              <MessageCircle className="h-4 w-4" />
+            </Button>
+            <Button size="icon" variant="secondary" onClick={() => setBoardOpen(true)} className="rounded-full shadow-card" aria-label="Clasament săptămânal">
+              <Trophy className="h-4 w-4" />
             </Button>
           </div>
         </div>
@@ -513,8 +535,14 @@ export default function Drive() {
         proximity={me?.lat != null && me?.lng != null ? { lat: me.lat, lng: me.lng } : null}
         currentLabel={destination?.label}
         onPick={(lat, lng, label) => setDestination(lat, lng, label)}
-        onClear={clearDestination}
+        onClear={() => { clearDestination(); saveWaypoints([]); }}
+        waypoints={waypoints}
+        onAddWaypoint={(lat, lng, label) => { saveWaypoints([...waypoints, { lat, lng, label }]); toast.success("Oprire adăugată"); }}
+        onRemoveWaypoint={(i) => saveWaypoints(waypoints.filter((_, j) => j !== i))}
       />
+
+      <QuickChatDialog open={chatOpen} onOpenChange={setChatOpen} roomId={roomId} nickname={profile.nickname} messages={messages} />
+      <LeaderboardDialog open={boardOpen} onOpenChange={setBoardOpen} roomId={roomId} />
 
       <StopsDialog
         open={stopsOpen}

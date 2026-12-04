@@ -2,7 +2,8 @@ import { useEffect, useState } from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
-import { MapPin, Loader2, X } from "lucide-react";
+import { MapPin, Loader2, X, Plus } from "lucide-react";
+import type { Waypoint } from "@/hooks/useRoom";
 import { toast } from "sonner";
 
 interface GeocodeResult {
@@ -19,9 +20,12 @@ interface Props {
   currentLabel?: string | null;
   onPick: (lat: number, lng: number, label: string) => void;
   onClear: () => void;
+  waypoints?: Waypoint[];
+  onAddWaypoint?: (lat: number, lng: number, label: string) => void;
+  onRemoveWaypoint?: (index: number) => void;
 }
 
-export function DestinationDialog({ open, onOpenChange, token, proximity, currentLabel, onPick, onClear }: Props) {
+export function DestinationDialog({ open, onOpenChange, token, proximity, currentLabel, onPick, onClear, waypoints = [], onAddWaypoint, onRemoveWaypoint }: Props) {
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<GeocodeResult[]>([]);
   const [loading, setLoading] = useState(false);
@@ -62,7 +66,7 @@ export function DestinationDialog({ open, onOpenChange, token, proximity, curren
         <DialogHeader>
           <DialogTitle>Setează destinația</DialogTitle>
           <DialogDescription>
-            Caută o adresă sau apasă lung pe hartă pentru a fixa un punct.
+            Caută o adresă sau apasă lung pe hartă. După ce ai destinația, poți adăuga până la 5 opriri pe traseu.
           </DialogDescription>
         </DialogHeader>
 
@@ -75,6 +79,18 @@ export function DestinationDialog({ open, onOpenChange, token, proximity, curren
             <Button size="sm" variant="ghost" onClick={() => { onClear(); onOpenChange(false); }}>
               <X className="h-4 w-4" /> Șterge
             </Button>
+          </div>
+        )}
+
+        {waypoints.length > 0 && (
+          <div className="space-y-1">
+            <p className="text-xs font-medium text-muted-foreground">Opriri pe traseu</p>
+            {waypoints.map((w, i) => (
+              <div key={i} className="flex items-center justify-between gap-2 rounded-lg bg-secondary/30 px-3 py-1.5 text-sm">
+                <span className="truncate">{i + 1}. {w.label}</span>
+                <Button size="sm" variant="ghost" onClick={() => onRemoveWaypoint?.(i)} aria-label="Șterge oprirea"><X className="h-4 w-4" /></Button>
+              </div>
+            ))}
           </div>
         )}
 
@@ -92,17 +108,23 @@ export function DestinationDialog({ open, onOpenChange, token, proximity, curren
 
         <div className="max-h-72 space-y-1 overflow-y-auto">
           {results.map((r) => (
-            <button
-              key={r.id}
-              onClick={() => {
-                onPick(r.center[1], r.center[0], r.place_name);
-                onOpenChange(false);
-              }}
-              className="flex w-full items-start gap-2 rounded-lg p-2 text-left text-sm hover:bg-secondary/60"
-            >
-              <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
-              <span>{r.place_name}</span>
-            </button>
+            <div key={r.id} className="flex items-start gap-1">
+              <button
+                onClick={() => {
+                  onPick(r.center[1], r.center[0], r.place_name);
+                  onOpenChange(false);
+                }}
+                className="flex flex-1 items-start gap-2 rounded-lg p-2 text-left text-sm hover:bg-secondary/60"
+              >
+                <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+                <span>{r.place_name}</span>
+              </button>
+              {onAddWaypoint && currentLabel && waypoints.length < 5 && (
+                <Button size="sm" variant="outline" className="mt-1 shrink-0" onClick={() => { onAddWaypoint(r.center[1], r.center[0], r.place_name); setQuery(""); }}>
+                  <Plus className="h-3 w-3" /> Oprire
+                </Button>
+              )}
+            </div>
           ))}
           {!loading && query.length >= 3 && results.length === 0 && (
             <p className="py-4 text-center text-sm text-muted-foreground">Niciun rezultat</p>

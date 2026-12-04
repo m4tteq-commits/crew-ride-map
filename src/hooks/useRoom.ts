@@ -9,7 +9,10 @@ export interface Room {
   dest_label: string | null;
   dest_set_by: string | null;
   dest_updated_at: string | null;
+  waypoints: Waypoint[];
 }
+
+export interface Waypoint { lat: number; lng: number; label: string }
 
 export function useRoom(roomId: string | null) {
   const [room, setRoom] = useState<Room | null>(null);
@@ -20,7 +23,7 @@ export function useRoom(roomId: string | null) {
 
     const load = async () => {
       const { data } = await supabase.from("rooms").select("*").eq("id", roomId).maybeSingle();
-      if (!cancelled && data) setRoom(data as Room);
+      if (!cancelled && data) setRoom(data as unknown as Room);
     };
     load();
 
@@ -29,7 +32,7 @@ export function useRoom(roomId: string | null) {
       .on(
         "postgres_changes",
         { event: "UPDATE", schema: "public", table: "rooms", filter: `id=eq.${roomId}` },
-        (payload) => setRoom(payload.new as Room)
+        (payload) => setRoom(payload.new as unknown as Room)
       )
       .subscribe();
 

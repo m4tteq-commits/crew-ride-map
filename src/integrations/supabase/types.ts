@@ -77,6 +77,42 @@ export type Database = {
           },
         ]
       }
+      room_messages: {
+        Row: {
+          body: string
+          created_at: string
+          id: string
+          nickname: string
+          room_id: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          body: string
+          created_at?: string
+          id?: string
+          nickname: string
+          room_id: string
+          user_id?: string
+        }
+        Update: {
+          body?: string
+          created_at?: string
+          id?: string
+          nickname?: string
+          room_id?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "room_messages_room_id_fkey"
+            columns: ["room_id"]
+            isOneToOne: false
+            referencedRelation: "rooms"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       rooms: {
         Row: {
           code: string
@@ -88,6 +124,7 @@ export type Database = {
           dest_set_by: string | null
           dest_updated_at: string | null
           id: string
+          waypoints: NonNullable<Json>
         }
         ComputedFields: never
         Insert: {
@@ -100,6 +137,7 @@ export type Database = {
           dest_set_by?: string | null
           dest_updated_at?: string | null
           id?: string
+          waypoints?: NonNullable<Json>
         }
         Update: {
           code?: string
@@ -111,6 +149,7 @@ export type Database = {
           dest_set_by?: string | null
           dest_updated_at?: string | null
           id?: string
+          waypoints?: NonNullable<Json>
         }
         Relationships: []
       }
@@ -197,6 +236,15 @@ export type Database = {
     Functions: {
       cleanup_stale_members: { Args: { _room_id: string }; Returns: undefined }
       user_room_ids: { Args: Record<PropertyKey, never>; Returns: string[] }
+      weekly_leaderboard: {
+        Args: { _room_id: string }
+        Returns: {
+          distance_m: number
+          max_speed_kmh: number
+          nickname: string
+          trips: number
+        }[]
+      }
     }
     Enums: {
       [_ in never]: never

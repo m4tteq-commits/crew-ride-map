@@ -29,6 +29,7 @@ interface Props {
   selfDeviceId: string;
   followSelf: boolean;
   destination?: Destination | null;
+  waypoints?: { lat: number; lng: number; label: string }[];
   onMapReady?: (map: mapboxgl.Map) => void;
   onLongPress?: (lat: number, lng: number) => void;
   onRoutesUpdate?: (routes: RouteInfo[]) => void;
@@ -36,7 +37,7 @@ interface Props {
   tilted?: boolean;
 }
 
-export function LiveMap({ token, members, selfDeviceId, followSelf, destination, onMapReady, onLongPress, onRoutesUpdate, mapStyle = "dark", tilted = false }: Props) {
+export function LiveMap({ token, members, selfDeviceId, followSelf, destination, waypoints = [], onMapReady, onLongPress, onRoutesUpdate, mapStyle = "dark", tilted = false }: Props) {
   const onRoutesUpdateRef = useRef(onRoutesUpdate);
   onRoutesUpdateRef.current = onRoutesUpdate;
   const containerRef = useRef<HTMLDivElement>(null);
@@ -239,6 +240,22 @@ export function LiveMap({ token, members, selfDeviceId, followSelf, destination,
     if (labelEl) labelEl.textContent = destination.label ?? "Destinație";
   }, [destination]);
 
+  // Waypoint markers
+  const wpMarkersRef = useRef<mapboxgl.Marker[]>([]);
+  useEffect(() => {
+    const map = mapRef.current;
+    wpMarkersRef.current.forEach((m) => m.remove());
+    wpMarkersRef.current = [];
+    if (!map) return;
+    wpMarkersRef.current = waypoints.map((w, i) => {
+      const el = document.createElement("div");
+      el.className = "flex h-6 w-6 items-center justify-center rounded-full border-2 border-white bg-amber-500 text-xs font-bold text-black shadow";
+      el.textContent = String(i + 1);
+      el.title = w.label;
+      return new mapboxgl.Marker({ element: el }).setLngLat([w.lng, w.lat]).addTo(map);
+    });
+  }, [waypoints.map((w) => `${w.lat},${w.lng}`).join(";"), styleTick]);
+
   // Fetch + draw routes from each driving member to destination
   useEffect(() => {
     const map = mapRef.current;
@@ -258,7 +275,8 @@ export function LiveMap({ token, members, selfDeviceId, followSelf, destination,
         (m) => m.is_driving && m.lat != null && m.lng != null
       );
 
-      const destKey = `${destination.lat},${destination.lng}`;
+      const wpPath = waypoints.map((w) => `${w.lng},${w.lat}`).join(";");
+      const destKey = `${destination.lat},${destination.lng}|${wpPath}`;
       const now = Date.now();
       const results = await Promise.all(
         drivers.map(async (m) => {
@@ -268,7 +286,7 @@ export function LiveMap({ token, members, selfDeviceId, followSelf, destination,
             return { feature: cached.feature, info: cached.info };
           }
           try {
-            const url = `https://api.mapbox.com/directions/v5/mapbox/driving/${m.lng},${m.lat};${destination.lng},${destination.lat}?geometries=geojson&overview=full&access_token=${token}`;
+            const url = `https://api.mapbox.com/directions/v5/mapbox/driving/${m.lng},${m.lat};${wpPath ? wpPath + ";" : ""}${destination.lng},${destination.lat}?geometries=geojson&overview=full&access_token=${token}`;
             const res = await fetch(url);
             const data = await res.json();
             const route = data.routes?.[0];
@@ -300,6 +318,7 @@ export function LiveMap({ token, members, selfDeviceId, followSelf, destination,
   }, [
     destination?.lat,
     destination?.lng,
+    waypoints.map((w) => `${w.lat},${w.lng}`).join(";"),
     styleTick,
     // Include a coarse signature of driver positions to avoid spamming Directions API
     members
