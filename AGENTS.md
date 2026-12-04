@@ -13,3 +13,4 @@
 - AI stop recommendations run in the `recommend-stops` edge function (AI Gateway SDK, signed-in users only); why: keep prompts and the API key server-side.
 - Room waypoints are a `rooms.waypoints` jsonb array (max 5, in route order); why: same access rules as the destination.
 - Weekly leaderboard is the `weekly_leaderboard` RPC (security definer, room members only); why: trips stay owner-only.
+- AI stop-order optimisation runs in the `optimize-stops` edge function and only reorders `rooms.waypoints` after the user taps Apply; why: the server validates the AI order is a permutation.

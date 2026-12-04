@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
-import { MapPin, Loader2, X, Plus } from "lucide-react";
+import { MapPin, Loader2, X, Plus, Sparkles } from "lucide-react";
 import type { Waypoint } from "@/hooks/useRoom";
 import { toast } from "sonner";
 
@@ -23,9 +23,10 @@ interface Props {
   waypoints?: Waypoint[];
   onAddWaypoint?: (lat: number, lng: number, label: string) => void;
   onRemoveWaypoint?: (index: number) => void;
+  onOptimize?: () => void;
 }
 
-export function DestinationDialog({ open, onOpenChange, token, proximity, currentLabel, onPick, onClear, waypoints = [], onAddWaypoint, onRemoveWaypoint }: Props) {
+export function DestinationDialog({ open, onOpenChange, token, proximity, currentLabel, onPick, onClear, waypoints = [], onAddWaypoint, onRemoveWaypoint, onOptimize }: Props) {
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<GeocodeResult[]>([]);
   const [loading, setLoading] = useState(false);
@@ -91,6 +92,11 @@ export function DestinationDialog({ open, onOpenChange, token, proximity, curren
                 <Button size="sm" variant="ghost" onClick={() => onRemoveWaypoint?.(i)} aria-label="Șterge oprirea"><X className="h-4 w-4" /></Button>
               </div>
             ))}
+            {onOptimize && waypoints.length >= 2 && (
+              <Button size="sm" variant="secondary" className="w-full" onClick={onOptimize}>
+                <Sparkles className="h-4 w-4" /> Ordine optimă cu AI
+              </Button>
+            )}
           </div>
         )}
 

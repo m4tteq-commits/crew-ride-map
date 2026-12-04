@@ -13,6 +13,7 @@ import { DestinationDialog } from "@/components/DestinationDialog";
 import { StopsDialog } from "@/components/StopsDialog";
 import { QuickChatDialog } from "@/components/QuickChatDialog";
 import { LeaderboardDialog } from "@/components/LeaderboardDialog";
+import { OptimizeStopsDialog } from "@/components/OptimizeStopsDialog";
 import { useRoomMessages } from "@/hooks/useRoomMessages";
 import { useAuth } from "@/hooks/useAuth";
 import { Button } from "@/components/ui/button";
@@ -196,6 +197,7 @@ export default function Drive() {
   const [stopsOpen, setStopsOpen] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
   const [boardOpen, setBoardOpen] = useState(false);
+  const [optimizeOpen, setOptimizeOpen] = useState(false);
   const { session } = useAuth();
   const messages = useRoomMessages(roomId, session?.user.id ?? null);
   const waypoints = room?.waypoints ?? [];
@@ -539,9 +541,18 @@ export default function Drive() {
         waypoints={waypoints}
         onAddWaypoint={(lat, lng, label) => { saveWaypoints([...waypoints, { lat, lng, label }]); toast.success("Oprire adăugată"); }}
         onRemoveWaypoint={(i) => saveWaypoints(waypoints.filter((_, j) => j !== i))}
+        onOptimize={() => { setDestDialogOpen(false); setOptimizeOpen(true); }}
       />
 
       <QuickChatDialog open={chatOpen} onOpenChange={setChatOpen} roomId={roomId} nickname={profile.nickname} messages={messages} />
+      <OptimizeStopsDialog
+        open={optimizeOpen}
+        onOpenChange={setOptimizeOpen}
+        destination={destination ? { lat: destination.lat, lng: destination.lng, label: destination.label ?? "Destinație" } : null}
+        stops={waypoints}
+        origin={me?.lat != null && me?.lng != null ? { lat: me.lat, lng: me.lng } : null}
+        onApply={(ordered) => { saveWaypoints(ordered); toast.success("Ordinea opririlor a fost actualizată"); }}
+      />
       <LeaderboardDialog open={boardOpen} onOpenChange={setBoardOpen} roomId={roomId} />
 
       <StopsDialog
