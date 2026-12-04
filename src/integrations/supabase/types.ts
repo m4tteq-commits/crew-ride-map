@@ -208,6 +208,7 @@ export type Database = {
           id: string
           max_speed_kmh: number
           nickname: string
+          room_id: string | null
           started_at: string
           user_id: string | null
         }
@@ -221,6 +222,7 @@ export type Database = {
           id?: string
           max_speed_kmh?: number
           nickname: string
+          room_id?: string | null
           started_at?: string
           user_id?: string | null
         }
@@ -233,10 +235,19 @@ export type Database = {
           id?: string
           max_speed_kmh?: number
           nickname?: string
+          room_id?: string | null
           started_at?: string
           user_id?: string | null
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "trips_room_id_fkey"
+            columns: ["room_id"]
+            isOneToOne: false
+            referencedRelation: "rooms"
+            referencedColumns: ["id"]
+          },
+        ]
       }
     }
     Views: {
@@ -252,6 +263,15 @@ export type Database = {
           max_speed_kmh: number
           nickname: string
           trips: number
+        }[]
+      }
+      weekly_shared_rides: {
+        Args: { _room_id: string; _weeks?: number }
+        Returns: {
+          avg_live_members: number
+          max_live_members: number
+          shared_rides: number
+          week_start: string
         }[]
       }
     }

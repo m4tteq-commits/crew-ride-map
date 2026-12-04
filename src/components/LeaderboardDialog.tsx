@@ -3,12 +3,14 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } f
 import { Loader2 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { formatDistance } from "@/lib/geo";
+import { SharedRidesPanel } from "@/components/SharedRidesPanel";
 
 type Row = { nickname: string; distance_m: number; max_speed_kmh: number; trips: number };
 
 export function LeaderboardDialog({ open, onOpenChange, roomId }: { open: boolean; onOpenChange: (v: boolean) => void; roomId: string | null }) {
   const [rows, setRows] = useState<Row[] | null>(null);
   const [by, setBy] = useState<"distance" | "speed">("distance");
+  const [tab, setTab] = useState<"board" | "shared">("board");
   useEffect(() => {
     if (!open || !roomId) return;
     setRows(null);
@@ -20,9 +22,18 @@ export function LeaderboardDialog({ open, onOpenChange, roomId }: { open: boolea
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Clasament săptămânal</DialogTitle>
-          <DialogDescription>Ultimele 7 zile, membrii acestei camere</DialogDescription>
+          <DialogTitle>{tab === "board" ? "Clasament săptămânal" : "Curse comune"}</DialogTitle>
+          <DialogDescription>{tab === "board" ? "Ultimele 7 zile, membrii acestei camere" : "Evoluția pe ultimele 8 săptămâni"}</DialogDescription>
         </DialogHeader>
+        <div className="flex gap-1 rounded-lg bg-secondary/50 p-1">
+          {(["board", "shared"] as const).map((k) => (
+            <button key={k} onClick={() => setTab(k)}
+              className={`flex-1 rounded-md px-3 py-1.5 text-sm ${tab === k ? "bg-background font-medium" : "text-muted-foreground"}`}>
+              {k === "board" ? "Clasament" : "Curse comune"}
+            </button>
+          ))}
+        </div>
+        {tab === "shared" ? <SharedRidesPanel roomId={roomId} /> : <>
         <div className="flex gap-2">
           {(["distance", "speed"] as const).map((k) => (
             <button key={k} onClick={() => setBy(k)}
@@ -45,6 +56,7 @@ export function LeaderboardDialog({ open, onOpenChange, roomId }: { open: boolea
             ))}
           </ol>
         )}
+        </>}
       </DialogContent>
     </Dialog>
   );

@@ -250,6 +250,7 @@ export default function Drive() {
     const { data } = await supabase.from("trips").insert({
       device_id: deviceId,
       nickname: profile.nickname,
+      room_id: roomId,
     }).select("id").single();
     if (data) tripIdRef.current = data.id;
     toast.success("Cursă pornită");

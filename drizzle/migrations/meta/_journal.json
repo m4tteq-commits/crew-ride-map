@@ -36,6 +36,13 @@
       "when": 1796417507136,
       "tag": "0004_room_route_changed_by",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796418038371,
+      "tag": "0005_trips_room_shared_rides_stats",
+      "breakpoints": true
     }
   ]
 }

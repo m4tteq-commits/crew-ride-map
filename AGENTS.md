@@ -15,3 +15,4 @@
 - Weekly leaderboard is the `weekly_leaderboard` RPC (security definer, room members only); why: trips stay owner-only.
 - AI stop-order optimisation runs in the `optimize-stops` edge function and only reorders `rooms.waypoints` after the user taps Apply; why: the server validates the AI order is a permutation.
 - Route-change notifications compare rooms realtime updates and skip changes where `route_changed_by` is the current user; why: the author should not be notified of their own edit.
+- Shared-ride stats come from the `weekly_shared_rides` RPC over `trips.room_id` (a trip started while another member's trip in the room was ongoing); why: visit analytics are not readable from the app.
