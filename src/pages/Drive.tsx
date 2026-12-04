@@ -16,7 +16,7 @@ import { OptimizeStopsDialog } from "@/components/OptimizeStopsDialog";
 import { useRoomMessages } from "@/hooks/useRoomMessages";
 import { useAuth } from "@/hooks/useAuth";
 import { ProfileDialog } from "@/components/ProfileDialog";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Button } from "@/components/ui/button";
 import { TripSummaryDialog, type CompletedTrip } from "@/components/TripSummaryDialog";
 import { DriveDock } from "@/components/DriveDock";
@@ -35,7 +35,7 @@ import { SettingsDialog } from "@/components/SettingsDialog";
 import mapboxgl from "mapbox-gl";
 import { InviteDialog } from "@/components/InviteDialog";
 import { nextManeuver, externalNavUrl, isNightHour, canResumeTrip, type ActiveTrip } from "@/lib/navigation";
-import { QrCode, Navigation, LogOut } from "lucide-react";
+import { QrCode, Navigation, LogOut, Lock, Unlock, UserMinus } from "lucide-react";
 
 const ACTIVE_TRIP_KEY = "activeTrip";
 
@@ -138,6 +138,10 @@ export default function Drive() {
           color: profile.color,
         }).select("id").single();
         if (created) setMemberId(created.id);
+        else {
+          toast.error("Nu poți intra în această cameră. Organizatorul te-a scos.");
+          navigate("/rooms", { replace: true });
+        }
       }
     })();
   }, [code, deviceId, navigate, profile.nickname, profile.color]);
@@ -259,8 +263,26 @@ export default function Drive() {
   const visibleNotification = notification && shouldNotifyMessage(notification, session?.user.id ?? null, isDriving, settings) ? notification : null;
   const waypoints = room?.waypoints ?? [];
   const changedBy = () => ({ route_changed_by: session?.user.id ?? null, route_changed_by_name: profile.nickname });
+  const isOrganizer = !!room?.created_by && room.created_by === session?.user.id;
+  const routeBlocked = () => {
+    if (room?.route_locked && !isOrganizer) { toast.error("Traseul este blocat de organizator"); return true; }
+    return false;
+  };
+  const toggleRouteLock = async () => {
+    if (!roomId || !isOrganizer) return;
+    const next = !room?.route_locked;
+    const { error } = await supabase.from("rooms").update({ route_locked: next }).eq("id", roomId);
+    if (error) toast.error("Nu s-a putut schimba blocarea");
+    else toast.success(next ? "Traseu blocat — doar tu îl poți schimba" : "Traseu deblocat pentru toți");
+  };
+  const removeMember = async (id: string, name: string) => {
+    if (!confirm(`Scoți pe ${name} din cameră? Nu va mai putea reintra.`)) return;
+    const { error } = await supabase.rpc("remove_room_member", { _member_id: id });
+    if (error) toast.error("Nu s-a putut scoate membrul");
+    else toast.success(`${name} a fost scos din cameră`);
+  };
   const saveWaypoints = async (next: typeof waypoints, kind: string) => {
-    if (!roomId) return false;
+    if (!roomId || routeBlocked()) return false;
     const { error } = await supabase.from("rooms").update({
       waypoints: next as unknown as Json, ...changedBy(), route_change_kind: kind,
     }).eq("id", roomId);
@@ -455,6 +477,19 @@ export default function Drive() {
     waypoints,
   });
 
+  // Detect being removed by the organizer
+  const wasMemberRef = useRef(false);
+  useEffect(() => {
+    if (!memberId) return;
+    const present = members.some((m) => m.id === memberId);
+    if (present) wasMemberRef.current = true;
+    else if (wasMemberRef.current && members.length > 0) {
+      wasMemberRef.current = false;
+      toast.error("Organizatorul te-a scos din cameră");
+      navigate("/rooms", { replace: true });
+    }
+  }, [members, memberId, navigate]);
+
   const focusMember = (m: typeof members[number]) => {
     const map = mapRef.current;
     if (!map || m.lat == null || m.lng == null) return;
@@ -511,7 +546,7 @@ export default function Drive() {
   };
 
   const setDestination = async (lat: number, lng: number, label: string) => {
-    if (!roomId) return;
+    if (!roomId || routeBlocked()) return;
     const { error } = await supabase.from("rooms").update({
       dest_lat: lat,
       dest_lng: lng,
@@ -525,7 +560,7 @@ export default function Drive() {
   };
 
   const clearDestination = async () => {
-    if (!roomId) return;
+    if (!roomId || routeBlocked()) return;
     await supabase.from("rooms").update({
       dest_lat: null, dest_lng: null, dest_label: null,
       dest_set_by: null, dest_updated_at: new Date().toISOString(),
@@ -537,7 +572,7 @@ export default function Drive() {
   const handleLongPress = useCallback((lat: number, lng: number) => {
     setDestination(lat, lng, `Punct (${lat.toFixed(4)}, ${lng.toFixed(4)})`);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [roomId, profile.nickname]);
+  }, [roomId, profile.nickname, room?.route_locked, isOrganizer]);
 
   const startDistRef = useRef<Record<string, { key: string; d: number }>>({});
   const progressFor = (memberId: string, dist: number | null) => {
@@ -590,6 +625,18 @@ export default function Drive() {
                 <DropdownMenuItem onClick={fitAll}><Users /> Vezi tot grupul</DropdownMenuItem>
                 <DropdownMenuItem onClick={cycleStyle}><Layers /> Schimbă stilul hărții</DropdownMenuItem>
                 <DropdownMenuItem onClick={toggleTilt}><Box /> Vedere 3D {tilted ? "· pornită" : "· oprită"}</DropdownMenuItem>
+                {isOrganizer && <>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuLabel className="text-xs text-muted-foreground">Organizator</DropdownMenuLabel>
+                  <DropdownMenuItem onClick={toggleRouteLock}>{room?.route_locked ? <Unlock /> : <Lock />} {room?.route_locked ? "Deblochează traseul" : "Blochează traseul"}</DropdownMenuItem>
+                  {others.length > 0 && <DropdownMenuSub>
+                    <DropdownMenuSubTrigger><UserMinus /> Scoate un membru</DropdownMenuSubTrigger>
+                    <DropdownMenuSubContent>
+                      {others.map((m) => <DropdownMenuItem key={m.id} onClick={() => removeMember(m.id, m.nickname)}>{m.nickname}</DropdownMenuItem>)}
+                    </DropdownMenuSubContent>
+                  </DropdownMenuSub>}
+                </>}
+                {!isOrganizer && room?.route_locked && <DropdownMenuLabel className="flex items-center gap-2 text-xs font-normal text-muted-foreground"><Lock className="h-3 w-3" /> Traseu blocat de organizator</DropdownMenuLabel>}
                 <DropdownMenuSeparator />
                 <DropdownMenuItem onClick={() => setStopsOpen(true)}><Sparkles /> Idei de opriri cu AI</DropdownMenuItem>
                 <DropdownMenuItem onClick={() => setBoardOpen(true)}><Trophy /> Clasament și curse comune</DropdownMenuItem>

@@ -13,6 +13,8 @@ export interface Room {
   route_changed_by: string | null;
   route_changed_by_name: string | null;
   route_change_kind: string | null;
+  route_locked: boolean;
+  created_by: string | null;
 }
 
 export interface Waypoint { lat: number; lng: number; label: string }

@@ -31,3 +31,4 @@
 - Store voice clips in private room/user-scoped storage and link them from room_messages; why: room membership protects playback and owner-scoped writes prevent impersonation.
 - Record only after a microphone tap, stop tracks on cancel/unmount/background, and require explicit playback; why: avoid background recording and distracting automatic audio.
 - Filter driving message alerts by per-device text/voice settings and show one expiring inline notice; why: messages remain available without repeated overlays or unwanted alerts.
+- The room creator (`rooms.created_by`) is the organizer: `route_locked` and route edits are enforced by the `guard_room_update` trigger, removals go through `remove_room_member` and add a `room_bans` row that blocks rejoining; why: rules must hold server-side, not only in the UI.

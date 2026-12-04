@@ -77,6 +77,33 @@ export type Database = {
           },
         ]
       }
+      room_bans: {
+        Row: {
+          created_at: string
+          room_id: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          room_id: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          room_id?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "room_bans_room_id_fkey"
+            columns: ["room_id"]
+            isOneToOne: false
+            referencedRelation: "rooms"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       room_messages: {
         Row: {
           audio_duration_s: number | null
@@ -136,6 +163,7 @@ export type Database = {
           route_change_kind: string | null
           route_changed_by: string | null
           route_changed_by_name: string | null
+          route_locked: boolean
           waypoints: NonNullable<Json>
         }
         ComputedFields: never
@@ -152,6 +180,7 @@ export type Database = {
           route_change_kind?: string | null
           route_changed_by?: string | null
           route_changed_by_name?: string | null
+          route_locked?: boolean
           waypoints?: NonNullable<Json>
         }
         Update: {
@@ -167,6 +196,7 @@ export type Database = {
           route_change_kind?: string | null
           route_changed_by?: string | null
           route_changed_by_name?: string | null
+          route_locked?: boolean
           waypoints?: NonNullable<Json>
         }
         Relationships: []
@@ -264,6 +294,8 @@ export type Database = {
     }
     Functions: {
       cleanup_stale_members: { Args: { _room_id: string }; Returns: undefined }
+      is_banned: { Args: { _room_id: string }; Returns: boolean }
+      remove_room_member: { Args: { _member_id: string }; Returns: undefined }
       user_room_ids: { Args: Record<PropertyKey, never>; Returns: string[] }
       weekly_leaderboard: {
         Args: { _room_id: string }
