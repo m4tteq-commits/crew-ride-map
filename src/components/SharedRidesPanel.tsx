@@ -31,7 +31,7 @@ export function SharedRidesPanel({ roomId }: { roomId: string | null }) {
           <div className="text-xs text-muted-foreground">curse comune săpt. aceasta</div>
         </div>
         <div className="rounded-lg border border-border p-2">
-          <div className={`flex items-center justify-center gap-1 text-2xl font-bold ${diff > 0 ? "text-emerald-400" : diff < 0 ? "text-red-400" : ""}`}>
+          <div className={`flex items-center justify-center gap-1 text-2xl font-bold ${diff > 0 ? "text-speed-low" : diff < 0 ? "text-speed-high" : ""}`}>
             <Trend className="h-5 w-5" />{diff > 0 ? `+${diff}` : diff}
           </div>
           <div className="text-xs text-muted-foreground">față de săpt. trecută</div>

@@ -6,7 +6,7 @@ import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import type { RoomMessage } from "@/hooks/useRoomMessages";
 
-const PRESETS = ["⛽ Opresc la benzinărie", "☕ Facem o pauză?", "🍔 Mi-e foame", "🚦 Sunt blocat în trafic", "⏳ Întârzii puțin", "✅ Am ajuns", "👋 Plec acum", "🐢 Mergeți mai încet"];
+export const PRESETS = ["⛽ Opresc la benzinărie", "☕ Facem o pauză?", "🍔 Mi-e foame", "🚦 Sunt blocat în trafic", "⏳ Întârzii puțin", "✅ Am ajuns", "👋 Plec acum", "🐢 Mergeți mai încet"];
 
 export function QuickChatDialog({ open, onOpenChange, roomId, nickname, messages }: {
   open: boolean; onOpenChange: (v: boolean) => void; roomId: string | null; nickname: string; messages: RoomMessage[];

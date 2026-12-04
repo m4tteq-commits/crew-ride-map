@@ -30,6 +30,8 @@ interface Props {
   followSelf: boolean;
   destination?: Destination | null;
   waypoints?: { lat: number; lng: number; label: string }[];
+  /** Short messages to show above pins, keyed by member user_id */
+  bubbles?: Record<string, string>;
   onMapReady?: (map: mapboxgl.Map) => void;
   onLongPress?: (lat: number, lng: number) => void;
   onRoutesUpdate?: (routes: RouteInfo[]) => void;
@@ -37,7 +39,7 @@ interface Props {
   tilted?: boolean;
 }
 
-export function LiveMap({ token, members, selfDeviceId, followSelf, destination, waypoints = [], onMapReady, onLongPress, onRoutesUpdate, mapStyle = "dark", tilted = false }: Props) {
+export function LiveMap({ token, members, selfDeviceId, followSelf, destination, waypoints = [], bubbles = {}, onMapReady, onLongPress, onRoutesUpdate, mapStyle = "dark", tilted = false }: Props) {
   const onRoutesUpdateRef = useRef(onRoutesUpdate);
   onRoutesUpdateRef.current = onRoutesUpdate;
   const containerRef = useRef<HTMLDivElement>(null);
@@ -140,6 +142,7 @@ export function LiveMap({ token, members, selfDeviceId, followSelf, destination,
           ${m.device_id === selfDeviceId ? '<div class="driver-pin-pulse" style="background:' + m.color + '"></div>' : ""}
           <div class="driver-pin-arrow" data-arrow style="border-bottom-color:${m.color}"></div>
           <div class="driver-pin-dot" data-dot style="color:${m.color};background:${m.color}"></div>
+          <div class="driver-pin-bubble" data-bubble hidden></div>
           <div class="driver-pin-label">
             <span class="driver-pin-name">${escapeHtml(m.nickname)}</span>
             <span class="driver-pin-speed" data-speed-wrap> · <span data-speed>0</span> km/h</span>
@@ -168,6 +171,12 @@ export function LiveMap({ token, members, selfDeviceId, followSelf, destination,
         if (moving) arrow.style.transform = `rotate(${m.heading}deg)`;
       }
       el.style.opacity = m.is_driving ? "1" : "0.45";
+      const bubble = el.querySelector<HTMLElement>("[data-bubble]");
+      const text = (m as { user_id?: string | null }).user_id ? bubbles[(m as { user_id?: string | null }).user_id!] : undefined;
+      if (bubble) {
+        if (text) { bubble.textContent = text; bubble.hidden = false; el.style.opacity = "1"; }
+        else bubble.hidden = true;
+      }
     });
 
     Object.keys(markersRef.current).forEach((id) => {
@@ -198,7 +207,7 @@ export function LiveMap({ token, members, selfDeviceId, followSelf, destination,
         map.easeTo({ center: [me.lng, me.lat], duration: 600 });
       }
     }
-  }, [members, followSelf, selfDeviceId]);
+  }, [members, followSelf, selfDeviceId, bubbles]);
 
   // Map style switch
   const firstStyle = useRef(true);
@@ -249,7 +258,7 @@ export function LiveMap({ token, members, selfDeviceId, followSelf, destination,
     if (!map) return;
     wpMarkersRef.current = waypoints.map((w, i) => {
       const el = document.createElement("div");
-      el.className = "flex h-6 w-6 items-center justify-center rounded-full border-2 border-white bg-amber-500 text-xs font-bold text-black shadow";
+      el.className = "waypoint-pin";
       el.textContent = String(i + 1);
       el.title = w.label;
       return new mapboxgl.Marker({ element: el }).setLngLat([w.lng, w.lat]).addTo(map);

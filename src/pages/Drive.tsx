@@ -16,9 +16,12 @@ import { LeaderboardDialog } from "@/components/LeaderboardDialog";
 import { OptimizeStopsDialog } from "@/components/OptimizeStopsDialog";
 import { useRoomMessages } from "@/hooks/useRoomMessages";
 import { useAuth } from "@/hooks/useAuth";
+import { ProfileDialog } from "@/components/ProfileDialog";
+import { PRESETS } from "@/components/QuickChatDialog";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { ArrowLeft, Crosshair, Users, Play, Square, Copy, MapPin, Flag, Share2, Layers, WifiOff, ChevronDown, ChevronUp, EyeOff, Eye, Bell, LocateOff, Box, Sparkles, MessageCircle, Trophy } from "lucide-react";
+import { ArrowLeft, Crosshair, Users, Play, Square, Copy, MapPin, Flag, Share2, Layers, WifiOff, ChevronDown, ChevronUp, EyeOff, Eye, Bell, LocateOff, Box, Sparkles, MessageCircle, Trophy, MoreHorizontal, UserRound } from "lucide-react";
 import { toast } from "sonner";
 import { haversineMeters, formatDistance, formatEta, writeIntervalMs, ARRIVED_RADIUS_M, AUTO_STOP_IDLE_MS, STATIONARY_KMH } from "@/lib/geo";
 import type { RouteInfo, MapStyleKey } from "@/components/LiveMap";
@@ -198,9 +201,29 @@ export default function Drive() {
   const [chatOpen, setChatOpen] = useState(false);
   const [boardOpen, setBoardOpen] = useState(false);
   const [optimizeOpen, setOptimizeOpen] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
+  const [, setProfileTick] = useState(0);
+  // Bubbles: latest message per user, visible for 8s
+  const [bubbles, setBubbles] = useState<Record<string, string>>({});
+  const lastBubbleIdRef = useRef<string | null>(null);
   const { session } = useAuth();
   const messages = useRoomMessages(roomId, session?.user.id ?? null);
   const waypoints = room?.waypoints ?? [];
+  useEffect(() => {
+    const m = messages[0];
+    if (!m || m.id === lastBubbleIdRef.current) return;
+    const first = lastBubbleIdRef.current === null;
+    lastBubbleIdRef.current = m.id;
+    if (first || Date.now() - new Date(m.created_at).getTime() > 15_000) return;
+    setBubbles((b) => ({ ...b, [m.user_id]: m.body }));
+    const t = setTimeout(() => setBubbles((b) => { const n = { ...b }; if (n[m.user_id] === m.body) delete n[m.user_id]; return n; }), 8000);
+    return () => clearTimeout(t);
+  }, [messages]);
+  const quickSend = async (body: string) => {
+    if (!roomId) return;
+    const { error } = await supabase.from("room_messages").insert({ room_id: roomId, nickname: profile.nickname, body });
+    if (error) toast.error("Mesajul nu a fost trimis"); else toast.success("Trimis");
+  };
   const changedBy = () => ({ route_changed_by: session?.user.id ?? null, route_changed_by_name: profile.nickname });
   const saveWaypoints = async (next: typeof waypoints, kind: string) => {
     if (!roomId) return false;
@@ -381,6 +404,16 @@ export default function Drive() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [roomId, profile.nickname]);
 
+  const startDistRef = useRef<Record<string, { key: string; d: number }>>({});
+  const progressFor = (memberId: string, dist: number | null) => {
+    if (dist == null || !destination) return null;
+    const key = `${destination.lat},${destination.lng}`;
+    const s0 = startDistRef.current[memberId];
+    if (!s0 || s0.key !== key || dist > s0.d) startDistRef.current[memberId] = { key, d: Math.max(dist, 1) };
+    const d0 = startDistRef.current[memberId].d;
+    return Math.min(1, Math.max(0, 1 - dist / d0));
+  };
+
   const distanceToDest = (m: typeof members[number]) => {
     if (!destination || m.lat == null || m.lng == null) return null;
     return haversineMeters(m.lat, m.lng, destination.lat, destination.lng);
@@ -396,7 +429,8 @@ export default function Drive() {
         selfDeviceId={deviceId}
         followSelf={followSelf}
         destination={destination}
-          waypoints={waypoints}
+        waypoints={waypoints}
+        bubbles={bubbles}
         onMapReady={(m) => { mapRef.current = m; }}
         onLongPress={handleLongPress}
         onRoutesUpdate={setRoutes}
@@ -422,43 +456,44 @@ export default function Drive() {
       {/* Top bar */}
       <div className="pointer-events-none absolute inset-x-0 top-0 safe-top">
         <div className="pointer-events-auto flex items-start justify-between gap-2 p-3">
-          <Button size="icon" variant="secondary" onClick={() => navigate("/rooms")} className="rounded-full shadow-card">
-            <ArrowLeft className="h-4 w-4" />
-          </Button>
+          <div className="flex gap-2">
+            <Button size="icon" variant="secondary" onClick={() => navigate("/rooms")} className="h-11 w-11 rounded-full shadow-card" aria-label="Înapoi la camere">
+              <ArrowLeft className="h-5 w-5" />
+            </Button>
+            <Button size="icon" variant="secondary" onClick={() => setProfileOpen(true)} className="h-11 w-11 rounded-full shadow-card" aria-label="Profilul tău">
+              <span className="flex h-6 w-6 items-center justify-center rounded-full text-xs font-bold text-background" style={{ backgroundColor: profile.color }}>
+                {profile.nickname.slice(0, 1).toUpperCase() || <UserRound className="h-4 w-4" />}
+              </span>
+            </Button>
+          </div>
           <div className="flex flex-col gap-2">
-            <Button size="icon" variant="secondary" onClick={centerSelf} className="rounded-full shadow-card">
-              <Crosshair className="h-4 w-4" />
+            <Button size="icon" variant="secondary" onClick={centerSelf} className="h-11 w-11 rounded-full shadow-card" aria-label="Centrează pe mine">
+              <Crosshair className="h-5 w-5" />
             </Button>
-            <Button size="icon" variant="secondary" onClick={fitAll} className="rounded-full shadow-card" aria-label="Vezi tot grupul">
-              <Users className="h-4 w-4" />
+            <Button size="icon" variant={destination ? "default" : "secondary"} onClick={() => setDestDialogOpen(true)} className="h-11 w-11 rounded-full shadow-card" aria-label="Traseu">
+              <Flag className="h-5 w-5" />
             </Button>
-            <Button size="icon" variant="secondary" onClick={cycleStyle} className="rounded-full shadow-card" aria-label="Schimbă stilul hărții">
-              <Layers className="h-4 w-4" />
+            <Button size="icon" variant="secondary" onClick={() => setChatOpen(true)} className="h-11 w-11 rounded-full shadow-card" aria-label="Mesaj rapid">
+              <MessageCircle className="h-5 w-5" />
             </Button>
-            <Button size="icon" variant={tilted ? "default" : "secondary"} onClick={toggleTilt} className="rounded-full shadow-card" aria-label="Vedere 3D la condus">
-              <Box className="h-4 w-4" />
-            </Button>
-            <Button size="icon" variant="secondary" onClick={() => setSettingsOpen(true)} className="rounded-full shadow-card" aria-label="Setări cursă">
-              <Bell className="h-4 w-4" />
-            </Button>
-            <Button
-              size="icon"
-              variant={destination ? "default" : "secondary"}
-              onClick={() => setDestDialogOpen(true)}
-              className="rounded-full shadow-card"
-              aria-label="Setează destinația"
-            >
-              <Flag className="h-4 w-4" />
-            </Button>
-            <Button size="icon" variant="secondary" onClick={() => setStopsOpen(true)} className="rounded-full shadow-card" aria-label="Opriri recomandate">
-              <Sparkles className="h-4 w-4" />
-            </Button>
-            <Button size="icon" variant="secondary" onClick={() => setChatOpen(true)} className="rounded-full shadow-card" aria-label="Mesaj rapid">
-              <MessageCircle className="h-4 w-4" />
-            </Button>
-            <Button size="icon" variant="secondary" onClick={() => setBoardOpen(true)} className="rounded-full shadow-card" aria-label="Clasament săptămânal">
-              <Trophy className="h-4 w-4" />
-            </Button>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button size="icon" variant="secondary" className="h-11 w-11 rounded-full shadow-card" aria-label="Mai mult">
+                  <MoreHorizontal className="h-5 w-5" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-56">
+                <DropdownMenuItem onClick={fitAll}><Users className="h-4 w-4" /> Vezi tot grupul</DropdownMenuItem>
+                <DropdownMenuItem onClick={cycleStyle}><Layers className="h-4 w-4" /> Schimbă stilul hărții</DropdownMenuItem>
+                <DropdownMenuItem onClick={toggleTilt}><Box className="h-4 w-4" /> Vedere 3D {tilted ? "· pornită" : "· oprită"}</DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem onClick={() => setStopsOpen(true)}><Sparkles className="h-4 w-4" /> Idei de opriri cu AI</DropdownMenuItem>
+                <DropdownMenuItem onClick={() => setBoardOpen(true)}><Trophy className="h-4 w-4" /> Clasament și curse comune</DropdownMenuItem>
+                <DropdownMenuItem onClick={() => setSettingsOpen(true)}><Bell className="h-4 w-4" /> Setări cursă</DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem onClick={() => setProfileOpen(true)}><UserRound className="h-4 w-4" /> Profil și deconectare</DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
           </div>
         </div>
       </div>
@@ -473,6 +508,24 @@ export default function Drive() {
           >
             {sheetOpen ? <ChevronDown className="h-4 w-4" /> : <ChevronUp className="h-4 w-4" />}
           </button>
+          {isDriving && (
+            <div className="mb-3 space-y-3">
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <div className="text-5xl font-black tabular-nums leading-none">{hideSpeed ? "—" : Math.round(me?.speed_kmh ?? 0)}</div>
+                  <div className="text-xs text-muted-foreground">km/h{destination && routes.find((r) => r.memberId === me?.id) ? ` · ETA ${formatEta(routes.find((r) => r.memberId === me?.id)!.durationS)}` : ""}</div>
+                </div>
+                <Button onClick={stopDrive} variant="destructive" className="h-16 w-16 shrink-0 rounded-full text-base" aria-label="Oprește cursa">
+                  <Square className="h-6 w-6" />
+                </Button>
+              </div>
+              <div className="flex gap-2 overflow-x-auto pb-1">
+                {PRESETS.slice(0, 4).map((p) => (
+                  <Button key={p} variant="secondary" className="h-11 shrink-0 rounded-full px-4 text-sm" onClick={() => quickSend(p)}>{p}</Button>
+                ))}
+              </div>
+            </div>
+          )}
           <div className="mb-3 flex items-center justify-between gap-2">
             <div className="min-w-0">
               <button
@@ -495,11 +548,7 @@ export default function Drive() {
                 {members.length} în cameră · {others.filter(o => o.is_driving).length + (isDriving ? 1 : 0)} conduc
               </p>
             </div>
-            {isDriving ? (
-              <Button onClick={stopDrive} variant="destructive" size="lg" className="shrink-0 rounded-full">
-                <Square className="h-4 w-4" /> Stop
-              </Button>
-            ) : (
+            {isDriving ? null : (
               <Button onClick={startDrive} size="lg" className="shrink-0 rounded-full bg-gradient-primary shadow-glow">
                 <Play className="h-4 w-4" /> Start drive
               </Button>
@@ -519,16 +568,35 @@ export default function Drive() {
             </button>
           )}
 
+          {sheetOpen && !destination && (
+            <button
+              onClick={() => setDestDialogOpen(true)}
+              className="mb-3 flex w-full items-center gap-2 rounded-lg border border-dashed border-border px-3 py-2 text-left text-sm text-muted-foreground"
+            >
+              <Flag className="h-4 w-4 shrink-0" /> Nicio destinație — apasă ca să alegi una pentru grup
+            </button>
+          )}
+
           {sheetOpen && <div className="max-h-48 space-y-2 overflow-y-auto">
-            {sortedMembers.length === 0 && (
-              <p className="text-center text-sm text-muted-foreground">Niciun membru încă</p>
+            {others.length === 0 && (
+              <div className="rounded-lg bg-secondary/30 p-3 text-center">
+                <p className="text-sm text-muted-foreground">Ești singur în cameră. Invită-ți prietenii.</p>
+                <Button size="sm" variant="secondary" className="mt-2" onClick={shareRoom}><Share2 className="h-4 w-4" /> Trimite link</Button>
+              </div>
             )}
             {sortedMembers.map((m) => {
               const route = routes.find((r) => r.memberId === m.id);
               const dist = route ? route.distanceM : distanceToDest(m);
               const eta = route?.durationS;
+              const progress = progressFor(m.id, dist);
+              const live = m.is_driving && Date.now() - new Date(m.last_update).getTime() < 120_000;
               return (
-                <button key={m.id} onClick={() => focusMember(m)} className="flex w-full items-center justify-between gap-3 rounded-lg bg-secondary/40 px-3 py-2 text-left transition hover:bg-secondary/70">
+                <button key={m.id} onClick={() => focusMember(m)} className="relative flex w-full items-center justify-between gap-3 overflow-hidden rounded-lg bg-secondary/40 px-3 py-2 text-left transition hover:bg-secondary/70">
+                  {progress != null && (
+                    <span className="absolute inset-x-0 bottom-0 h-1 bg-border">
+                      <span className="block h-full bg-primary transition-all" style={{ width: `${Math.round(progress * 100)}%` }} />
+                    </span>
+                  )}
                   <div className="flex min-w-0 flex-1 items-center gap-2">
                     <span
                       className="h-3 w-3 shrink-0 rounded-full"
@@ -536,6 +604,9 @@ export default function Drive() {
                     />
                     <span className="truncate text-sm font-medium">
                       {m.nickname}{m.device_id === deviceId ? " (tu)" : ""}
+                    </span>
+                    <span className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-bold uppercase ${live ? "bg-speed-low/20 text-speed-low" : "bg-muted text-muted-foreground"}`}>
+                      {live ? "live" : "oprit"}
                     </span>
                     {dist != null && (
                       <span className="shrink-0 rounded-full bg-primary/15 px-2 py-0.5 text-[10px] font-semibold text-primary">
@@ -580,6 +651,13 @@ export default function Drive() {
         }}
         onRemoveWaypoint={(i) => saveWaypoints(waypoints.filter((_, j) => j !== i), "waypoint_remove")}
         onOptimize={() => { setDestDialogOpen(false); setOptimizeOpen(true); }}
+        onRecommend={() => { setDestDialogOpen(false); setStopsOpen(true); }}
+        onReorder={(from, to) => {
+          const next = [...waypoints];
+          const [it] = next.splice(from, 1);
+          next.splice(to, 0, it);
+          saveWaypoints(next, "reorder");
+        }}
       />
 
       <QuickChatDialog open={chatOpen} onOpenChange={setChatOpen} roomId={roomId} nickname={profile.nickname} messages={messages} />
@@ -595,6 +673,13 @@ export default function Drive() {
             window.__lovableEvents?.track?.("project.stop_order_applied", { stop_count: ordered.length });
           }
         }}
+      />
+      <ProfileDialog
+        open={profileOpen}
+        onOpenChange={setProfileOpen}
+        email={session?.user.email}
+        memberId={memberId}
+        onSaved={() => setProfileTick((t) => t + 1)}
       />
       <LeaderboardDialog open={boardOpen} onOpenChange={setBoardOpen} roomId={roomId} />
 

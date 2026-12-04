@@ -90,6 +90,9 @@ export default function History() {
         {visible.length === 0 && (
           <Card className="bg-gradient-card p-8 text-center shadow-card">
             <p className="text-sm text-muted-foreground">{trips.length === 0 ? "Nu ai nicio cursă încă. Pornește un drive pentru a începe." : "Nicio cursă în această perioadă."}</p>
+            {trips.length === 0 && (
+              <a href="/rooms" className="mt-3 inline-flex h-10 items-center rounded-full bg-gradient-primary px-5 text-sm font-semibold text-primary-foreground shadow-glow">Mergi la camere</a>
+            )}
           </Card>
         )}
 

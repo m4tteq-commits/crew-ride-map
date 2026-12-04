@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
-import { MapPin, Loader2, X, Plus, Sparkles } from "lucide-react";
+import { MapPin, Loader2, X, Plus, Sparkles, ArrowUp, ArrowDown, Lightbulb } from "lucide-react";
 import type { Waypoint } from "@/hooks/useRoom";
 import { toast } from "sonner";
 
@@ -24,9 +24,11 @@ interface Props {
   onAddWaypoint?: (lat: number, lng: number, label: string) => void;
   onRemoveWaypoint?: (index: number) => void;
   onOptimize?: () => void;
+  onReorder?: (from: number, to: number) => void;
+  onRecommend?: () => void;
 }
 
-export function DestinationDialog({ open, onOpenChange, token, proximity, currentLabel, onPick, onClear, waypoints = [], onAddWaypoint, onRemoveWaypoint, onOptimize }: Props) {
+export function DestinationDialog({ open, onOpenChange, token, proximity, currentLabel, onPick, onClear, waypoints = [], onAddWaypoint, onRemoveWaypoint, onOptimize, onReorder, onRecommend }: Props) {
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<GeocodeResult[]>([]);
   const [loading, setLoading] = useState(false);
@@ -65,7 +67,7 @@ export function DestinationDialog({ open, onOpenChange, token, proximity, curren
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-md">
         <DialogHeader>
-          <DialogTitle>Setează destinația</DialogTitle>
+          <DialogTitle>Traseu</DialogTitle>
           <DialogDescription>
             Caută o adresă sau apasă lung pe hartă. După ce ai destinația, poți adăuga până la 5 opriri pe traseu.
           </DialogDescription>
@@ -88,8 +90,14 @@ export function DestinationDialog({ open, onOpenChange, token, proximity, curren
             <p className="text-xs font-medium text-muted-foreground">Opriri pe traseu</p>
             {waypoints.map((w, i) => (
               <div key={i} className="flex items-center justify-between gap-2 rounded-lg bg-secondary/30 px-3 py-1.5 text-sm">
-                <span className="truncate">{i + 1}. {w.label}</span>
-                <Button size="sm" variant="ghost" onClick={() => onRemoveWaypoint?.(i)} aria-label="Șterge oprirea"><X className="h-4 w-4" /></Button>
+                <span className="min-w-0 flex-1 truncate">{i + 1}. {w.label}</span>
+                {onReorder && (
+                  <>
+                    <Button size="icon" variant="ghost" className="h-8 w-8" disabled={i === 0} onClick={() => onReorder(i, i - 1)} aria-label="Mută mai sus"><ArrowUp className="h-4 w-4" /></Button>
+                    <Button size="icon" variant="ghost" className="h-8 w-8" disabled={i === waypoints.length - 1} onClick={() => onReorder(i, i + 1)} aria-label="Mută mai jos"><ArrowDown className="h-4 w-4" /></Button>
+                  </>
+                )}
+                <Button size="icon" variant="ghost" className="h-8 w-8" onClick={() => onRemoveWaypoint?.(i)} aria-label="Șterge oprirea"><X className="h-4 w-4" /></Button>
               </div>
             ))}
             {onOptimize && waypoints.length >= 2 && (
@@ -98,6 +106,12 @@ export function DestinationDialog({ open, onOpenChange, token, proximity, curren
               </Button>
             )}
           </div>
+        )}
+
+        {onRecommend && (
+          <Button size="sm" variant="outline" className="w-full" onClick={onRecommend}>
+            <Lightbulb className="h-4 w-4" /> Idei de opriri cu AI
+          </Button>
         )}
 
         <div className="relative">
