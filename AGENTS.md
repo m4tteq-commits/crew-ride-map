@@ -22,3 +22,5 @@
 - Measure the header and dock to share camera padding with LiveMap and group framing; why: member pins must stay in the unobscured map area.
 - Derive GPS freshness from position-write timestamps in geo helpers and refresh display age with a local clock; why: stalled realtime updates must become visibly stale without database polling.
 - Track trip totals independently of history saving and present completion in TripSummaryDialog; why: every stopped trip needs a summary even when recording is disabled.
+- Centralize confirmed chat sends and realtime merging in useRoomMessages, with expiry helpers in room-chat; why: avoid duplicate sends, history races and stuck map bubbles.
+- Driving chat uses preset-only large controls, while free text and full history stay in the stopped view; why: reduce distraction during a trip.

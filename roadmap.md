@@ -8,3 +8,8 @@
 - [x] Indicator de vechime și avertizare GPS învechit pe hartă (după 30 s).
 - [x] Rezumat după oprire, inclusiv fără salvarea istoricului.
 - [x] 26 de teste trecute; GPS recent/învechit, cursă salvată și citită din istoric, rezumat fără istoric verificate cu cont de test pe telefon și calculator.
+
+# Mesaje în timpul cursei
+- [x] Comenzi mari, răspuns rapid și confirmarea trimiterii, fără tastatură în cursă.
+- [x] Mesaje lizibile pe hartă, expirare independentă și istoric cu autor și oră.
+- [x] 32 de teste trecute; trimitere în cursă, conversație salvată, expirare pe hartă și blocare offline verificate pe telefon și calculator, fără erori de execuție.

@@ -21,6 +21,7 @@ import { Button } from "@/components/ui/button";
 import { TripSummaryDialog, type CompletedTrip } from "@/components/TripSummaryDialog";
 import { DriveDock } from "@/components/DriveDock";
 import { tripPresentation } from "@/lib/drive-view";
+import { messageBubbles } from "@/lib/room-chat";
 import { ArrowLeft, Crosshair, Users, Copy, Flag, Share2, Layers, WifiOff, Bell, LocateOff, Box, Sparkles, MessageCircle, Trophy, MoreHorizontal, UserRound } from "lucide-react";
 import { toast } from "sonner";
 import { positionFreshness, tripSummary, haversineMeters, formatEta, writeIntervalMs, formatDistanceUnit, convertSpeed, speedUnitLabel, approximateCoord } from "@/lib/geo";
@@ -235,22 +236,10 @@ export default function Drive() {
   const [optimizeOpen, setOptimizeOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [, setProfileTick] = useState(0);
-  // Bubbles: latest message per user, visible for 8s
-  const [bubbles, setBubbles] = useState<Record<string, string>>({});
-  const lastBubbleIdRef = useRef<string | null>(null);
   const { session } = useAuth();
-  const messages = useRoomMessages(roomId, session?.user.id ?? null);
+  const { messages, sendMessage, sending } = useRoomMessages(roomId, session?.user.id ?? null);
+  const bubbles = useMemo(() => messageBubbles(messages, now), [messages, now]);
   const waypoints = room?.waypoints ?? [];
-  useEffect(() => {
-    const m = messages[0];
-    if (!m || m.id === lastBubbleIdRef.current) return;
-    const first = lastBubbleIdRef.current === null;
-    lastBubbleIdRef.current = m.id;
-    if (first || Date.now() - new Date(m.created_at).getTime() > 15_000) return;
-    setBubbles((b) => ({ ...b, [m.user_id]: m.body }));
-    const t = setTimeout(() => setBubbles((b) => { const n = { ...b }; if (n[m.user_id] === m.body) delete n[m.user_id]; return n; }), 8000);
-    return () => clearTimeout(t);
-  }, [messages]);
   const changedBy = () => ({ route_changed_by: session?.user.id ?? null, route_changed_by_name: profile.nickname });
   const saveWaypoints = async (next: typeof waypoints, kind: string) => {
     if (!roomId) return false;
@@ -599,7 +588,9 @@ export default function Drive() {
         }}
       />
 
-      <QuickChatDialog open={chatOpen} onOpenChange={setChatOpen} roomId={roomId} nickname={profile.nickname} messages={messages} driving={isDriving} />
+      <QuickChatDialog open={chatOpen} onOpenChange={setChatOpen} messages={messages} driving={isDriving}
+        selfUserId={session?.user.id ?? null} sending={sending} disabled={!roomId || !online}
+        onSend={(body) => sendMessage(body, profile.nickname)} />
       <OptimizeStopsDialog
         open={optimizeOpen}
         onOpenChange={setOptimizeOpen}
