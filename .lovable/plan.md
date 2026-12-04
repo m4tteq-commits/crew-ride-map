@@ -1,53 +1,52 @@
+## Plan de îmbunătățire — Drive Together
 
-## Drive Together — Live tracking pe hartă cu prietenii
+Pe etape, ca să le putem aproba și testa pe rând.
 
-Aplicație nativă mobilă (Capacitor) care arată în timp real pe hartă unde te afli tu și prietenii din grupul tău și cu ce viteză conduceți.
+### 1. Precizie GPS și viteză
+- Filtrare puncte GPS slabe (precizie > 30 m ignorată) și „sărituri” imposibile.
+- Netezire viteză (medie pe ultimele 3–5 citiri) ca să nu sară cifra 0 → 40 → 12.
+- Sub 3 km/h afișăm 0 (eliminăm „mersul” fals când stai pe loc).
+- Distanța cursei calculată doar din puncte bune → statistici mai corecte în istoric.
+- Pinii prietenilor alunecă lin între poziții, în loc să sară.
 
-### Stack
-- **Frontend**: React + Vite + Tailwind, împachetat cu **Capacitor** pentru iOS/Android
-- **Hartă**: **Mapbox GL JS** (token public introdus în aplicație)
-- **Backend**: **Lovable Cloud** (auth anonimă + bază de date realtime + storage)
-- **Geolocație**: `@capacitor/geolocation` pentru tracking în background pe telefon
+### 2. Performanță și consum
+- Punctele traseului trimise în pachete (la ~10 s), nu câte unul la fiecare citire.
+- Trimitere poziție adaptivă: mai rar când stai, mai des la viteză.
+- Rute către destinație recalculate doar când cineva s-a deplasat ~200 m sau la 30 s.
+- Ecranul rămâne aprins în timpul cursei.
+- Curățare automată a membrilor inactivi de peste o oră.
 
-### Flux utilizator
-1. **Ecran de start**: alegi un nume (nickname) + alegi avatar/culoare
-2. **Camere (grupuri)**:
-   - „Creează cameră" → primești un cod scurt (ex. `BLUE-FOX-42`) pe care îl partajezi
-   - „Intră în cameră" → introduci cod și intri direct
-3. **Ecran principal — Hartă live**:
-   - Hartă Mapbox fullscreen cu pinii tuturor membrilor activi
-   - Fiecare pin = culoarea + nickname-ul + viteza curentă (km/h) afișată sub pin
-   - Pinul tău e centrat, butoane: „Centrează pe mine", „Vezi tot grupul"
-   - Card jos cu lista membrilor și viteza fiecăruia, sortat descrescător
-   - Buton mare **Start / Stop drive** — pornește/oprește trimiterea poziției
-4. **Istoric trasee**:
-   - Listă cu toate cursele tale (data, durata, distanța, viteza max, viteza medie)
-   - Tap pe o cursă → vezi traseul desenat pe hartă
+### 3. Aspect vizual
+- Pini cu săgeată de direcție (încotro merge fiecare) și culoarea vitezei (verde/portocaliu/roșu).
+- Pinul tău evidențiat cu un cerc de precizie pulsatil.
+- Cartea de jos devine glisantă (restrânsă / extinsă), cu avatar, viteză, ETA și „ultima actualizare acum X s”.
+- Bară de sus mai curată: nume cameră, stare conexiune, număr membri activi.
+- Comutare stil hartă (întunecat / satelit / navigație) și mod 3D înclinat la condus.
+- Animații ușoare la pornire/oprire cursă.
 
-### Funcționalități cheie
-- **Live tracking**: poziția + viteza se actualizează la ~2 secunde, vizibile instant la toți membrii camerei (realtime subscriptions)
-- **Calcul viteză**: din GPS (`coords.speed`) cu fallback pe distanță/timp între puncte
-- **Status șofer**: pin „activ" (conduce) vs „inactiv" (a oprit tracking-ul) — gri/colorat
-- **Tracking în background**: continuă să trimită poziția chiar dacă telefonul e blocat (necesar pe drum)
-- **Curățare automată**: pozițiile mai vechi de X minute dispar dacă userul nu mai e activ
-- **Istoric persistat**: fiecare „drive" e salvat ca traseu (lista de puncte) când apeși Stop
+### 4. Ușurință în folosire
+- Apăsare pe un prieten din listă → harta se centrează pe el.
+- Partajare cameră printr-un link (deschizi linkul și intri direct).
+- Notificări în aplicație: „X a pornit”, „X a ajuns la destinație”, „X a pierdut semnalul”.
+- Avertizare clară când locația e refuzată, cu pașii de activare.
+- Mesaj „fără conexiune” și reluare automată a trimiterii.
+- Istoric: filtre pe zi/săptămână, totaluri (km, ore), ștergere cursă.
 
-### Date stocate
-- `rooms` — codul camerei, data creării
-- `members` — cine e în ce cameră (nickname, culoare, ultima poziție, ultima viteză, timestamp)
-- `trips` — cursele tale salvate (start, stop, distanță, viteză max/medie)
-- `trip_points` — punctele GPS ale fiecărei curse (pentru desenare traseu)
+### 5. Siguranță și confidențialitate
+- Oprire automată a cursei după 10 min fără mișcare.
+- Opțiune „ascunde viteza mea” pentru prieteni.
+- Alertă opțională la depășirea unei viteze alese.
 
-### Design
-- Tematică inspirată din apps de navigație: dark mode by default, accente vibrante (verde pentru viteză normală, portocaliu/roșu la viteze mari)
-- UI minimal pe ecranul hărții — totul trebuie citit dintr-o privire
-- Carduri rotunjite, tipografie mare pentru viteză (font cifre clare)
+### Detalii tehnice
+- Precizie: folosim `coords.accuracy`, filtru pe viteză maximă plauzibilă între puncte, medie mobilă / filtru Kalman simplu în `useGeolocation`; teste unitare pentru filtre în `src/lib/geo`.
+- Interpolare pini cu `requestAnimationFrame` în `LiveMap`; pini ca strat GeoJSON (symbol layer) în loc de markere DOM pentru multe persoane.
+- `trip_points` inserate în bulk (array) cu buffer; flush la stop.
+- Wake Lock API pe web, `@capacitor-community/keep-awake` pe nativ.
+- Coloane noi doar unde e nevoie: `members.accuracy`, `members.hide_speed`; funcție programată de curățare membri inactivi.
+- Realtime: indicator de stare a canalului și resubscribe la reconectare.
+- Rute: debounce după distanță parcursă + cache pe membru.
 
-### Ce vei primi după aprobare
-- Aplicația web funcțională în preview (poți testa pe desktop & telefon prin browser)
-- Configurare completă Capacitor pentru export pe iOS/Android
-- Instrucțiuni clare despre ce trebuie să faci tu: token Mapbox (gratuit), export pe GitHub, `npx cap add ios/android` pentru build nativ
-
-### Ce trebuie să-mi dai pe parcurs
-- Un **token public Mapbox** (îl iei gratuit de pe mapbox.com — îți spun exact unde)
-- Pentru testarea reală în mașină → export pe GitHub și rulare locală cu Xcode/Android Studio (tracking-ul în background nu funcționează în preview-ul din browser)
+### Idei opționale
+- Chat rapid / mesaje predefinite („Opresc la benzinărie”).
+- Puncte de oprire intermediare pe traseu.
+- Clasament viteze / distanță pe săptămână între prieteni.
