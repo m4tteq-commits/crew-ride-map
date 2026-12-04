@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import mapboxgl from "mapbox-gl";
 import "mapbox-gl/dist/mapbox-gl.css";
 import { Member } from "@/hooks/useRoomMembers";
-import { shouldRefetchRoute, speedLevel, convertSpeed, speedUnitLabel, type SpeedUnit } from "@/lib/geo";
+import { positionFreshness, shouldRefetchRoute, speedLevel, convertSpeed, speedUnitLabel, type SpeedUnit } from "@/lib/geo";
 
 export type MapStyleKey = "dark" | "satellite" | "navigation";
 const STYLES: Record<MapStyleKey, string> = {
@@ -25,6 +25,7 @@ export interface RouteInfo {
 
 interface Props {
   token: string;
+  now: number;
   cameraPadding?: { top: number; bottom: number; left: number; right: number };
   members: Member[];
   selfDeviceId: string;
@@ -43,7 +44,7 @@ interface Props {
   showOthersRoutes?: boolean;
 }
 
-export function LiveMap({ token, cameraPadding, members, selfDeviceId, followSelf, destination, waypoints = [], bubbles = {}, onMapReady, onLongPress, onRoutesUpdate, mapStyle = "dark", tilted = false, units = "kmh", rotateWithHeading = false, showOthersRoutes = true }: Props) {
+export function LiveMap({ token, now, cameraPadding, members, selfDeviceId, followSelf, destination, waypoints = [], bubbles = {}, onMapReady, onLongPress, onRoutesUpdate, mapStyle = "dark", tilted = false, units = "kmh", rotateWithHeading = false, showOthersRoutes = true }: Props) {
   const onRoutesUpdateRef = useRef(onRoutesUpdate);
   onRoutesUpdateRef.current = onRoutesUpdate;
   const containerRef = useRef<HTMLDivElement>(null);
@@ -164,6 +165,7 @@ export function LiveMap({ token, cameraPadding, members, selfDeviceId, followSel
             <span class="driver-pin-name">${escapeHtml(m.nickname)}</span>
             <span class="driver-pin-speed" data-speed-wrap> · <span data-speed>0</span> <span data-unit>km/h</span></span>
           </div>
+          <div class="driver-pin-freshness" data-freshness></div>
         `;
         marker = new mapboxgl.Marker({ element: el, anchor: "bottom" })
           .setLngLat([m.lng, m.lat])
@@ -229,6 +231,19 @@ export function LiveMap({ token, cameraPadding, members, selfDeviceId, followSel
       }
     }
   }, [members, followSelf, selfDeviceId, bubbles, units, rotateWithHeading, cameraPadding]);
+
+  // Refresh ages without moving the camera or making network requests.
+  useEffect(() => {
+    members.forEach((member) => {
+      const el = markersRef.current[member.id]?.getElement();
+      if (!el) return;
+      const freshness = positionFreshness(member.last_update, member.lat != null && member.lng != null, now);
+      el.dataset.stale = String(freshness.stale);
+      const label = el.querySelector("[data-freshness]");
+      if (label) label.textContent = freshness.label;
+      el.setAttribute("aria-label", `${member.nickname} · ${freshness.label}`);
+    });
+  }, [members, now, token]);
 
   // Reset north-up when rotation is turned off
   useEffect(() => {

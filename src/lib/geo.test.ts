@@ -1,7 +1,32 @@
 import { describe, it, expect } from "vitest";
-import { isPlausibleFix, smoothSpeed, writeIntervalMs, shouldRefetchRoute } from "./geo";
+import { isPlausibleFix, smoothSpeed, writeIntervalMs, shouldRefetchRoute, positionFreshness, tripSummary } from "./geo";
 
 const base = { lat: 44.4268, lng: 26.1025, accuracy: 5, timestamp: 0 };
+
+describe("position freshness", () => {
+  const lastUpdate = "2026-12-04T22:00:00Z";
+  const start = Date.parse(lastUpdate);
+  it("marks GPS stale after 30 seconds without another fix", () => {
+    expect(positionFreshness(lastUpdate, true, start + 29_999).stale).toBe(false);
+    expect(positionFreshness(lastUpdate, true, start + 30_000).stale).toBe(true);
+  });
+  it("reports age from the last position, not the current driving state", () => {
+    expect(positionFreshness(lastUpdate, true, start + 75_000).ageSeconds).toBe(75);
+  });
+  it("does not treat missing or invalid GPS data as recent", () => {
+    expect(positionFreshness(lastUpdate, false, start).ageSeconds).toBeNull();
+    expect(positionFreshness("invalid", true, start).stale).toBe(true);
+  });
+});
+
+describe("end-of-trip summary", () => {
+  it("retains distance, elapsed duration and maximum speed", () => {
+    expect(tripSummary(1234.6, 1000, 126000, 87.5)).toEqual({ distanceM: 1235, durationS: 125, maxSpeedKmh: 87.5 });
+  });
+  it("supports a trip without GPS samples", () => {
+    expect(tripSummary(0, 1000, 31000, 0)).toEqual({ distanceM: 0, durationS: 30, maxSpeedKmh: 0 });
+  });
+});
 
 describe("isPlausibleFix", () => {
   it("rejects readings less precise than 30 m", () => {

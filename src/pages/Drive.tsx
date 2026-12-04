@@ -18,11 +18,12 @@ import { useAuth } from "@/hooks/useAuth";
 import { ProfileDialog } from "@/components/ProfileDialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Button } from "@/components/ui/button";
+import { TripSummaryDialog, type CompletedTrip } from "@/components/TripSummaryDialog";
 import { DriveDock } from "@/components/DriveDock";
 import { tripPresentation } from "@/lib/drive-view";
 import { ArrowLeft, Crosshair, Users, Copy, Flag, Share2, Layers, WifiOff, Bell, LocateOff, Box, Sparkles, MessageCircle, Trophy, MoreHorizontal, UserRound } from "lucide-react";
 import { toast } from "sonner";
-import { haversineMeters, formatEta, writeIntervalMs, formatDistanceUnit, convertSpeed, speedUnitLabel, approximateCoord } from "@/lib/geo";
+import { positionFreshness, tripSummary, haversineMeters, formatEta, writeIntervalMs, formatDistanceUnit, convertSpeed, speedUnitLabel, approximateCoord } from "@/lib/geo";
 import { useSettings, getSettings } from "@/lib/settings";
 import type { RouteInfo, MapStyleKey } from "@/components/LiveMap";
 import { useWakeLock } from "@/hooks/useWakeLock";
@@ -53,6 +54,16 @@ export default function Drive() {
   const [roomId, setRoomId] = useState<string | null>(null);
   const [memberId, setMemberId] = useState<string | null>(null);
   const [isDriving, setIsDriving] = useState(false);
+  const drivingRef = useRef(false);
+  const transitionRef = useRef(false);
+  const [summary, setSummary] = useState<CompletedTrip | null>(null);
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const tick = window.setInterval(() => setNow(Date.now()), 5000);
+    const refresh = () => setNow(Date.now());
+    document.addEventListener("visibilitychange", refresh);
+    return () => { clearInterval(tick); document.removeEventListener("visibilitychange", refresh); };
+  }, []);
   const { settings } = useSettings();
   const [followSelf, setFollowSelf] = useState(() => getSettings().followSelfDefault);
   const [destDialogOpen, setDestDialogOpen] = useState(false);
@@ -111,7 +122,6 @@ export default function Drive() {
         await supabase.from("members").update({
           nickname: profile.nickname,
           color: profile.color,
-          last_update: new Date().toISOString(),
         }).eq("id", existing.id);
       } else {
         const { data: created } = await supabase.from("members").insert({
@@ -144,7 +154,7 @@ export default function Drive() {
   }, []);
 
   const onSample = useCallback(async (s: GeoSample) => {
-    if (!memberId) return;
+    if (!memberId || !drivingRef.current) return;
 
     const cfg = getSettings();
     if (s.speedKmh >= cfg.stationaryKmh) lastMoveRef.current = Date.now();
@@ -161,7 +171,7 @@ export default function Drive() {
     }
 
     // Trip tracking
-    if (tripIdRef.current) {
+    if (drivingRef.current) {
       if (lastPointRef.current) {
         tripDistanceRef.current += haversineMeters(
           lastPointRef.current.lat, lastPointRef.current.lng, s.lat, s.lng
@@ -171,7 +181,7 @@ export default function Drive() {
       if (s.speedKmh > tripMaxRef.current) tripMaxRef.current = s.speedKmh;
       tripSumRef.current += s.speedKmh;
       tripCountRef.current += 1;
-      pointBufferRef.current.push({ trip_id: tripIdRef.current, lat: s.lat, lng: s.lng, speed_kmh: s.speedKmh });
+      if (tripIdRef.current) pointBufferRef.current.push({ trip_id: tripIdRef.current, lat: s.lat, lng: s.lng, speed_kmh: s.speedKmh });
     }
 
     // Adaptive write interval: rarer when stopped
@@ -188,7 +198,7 @@ export default function Drive() {
       hide_speed: hideSpeedRef.current,
       heading: cfg.approxLocation ? null : s.heading,
       is_driving: true,
-      last_update: new Date().toISOString(),
+      last_update: new Date(s.timestamp).toISOString(),
     }).eq("id", memberId);
   }, [memberId]);
 
@@ -279,8 +289,9 @@ export default function Drive() {
   }, [members]);
 
   const startDrive = async () => {
-    setIsDriving(true);
-    setSheetOpen(tripPresentation(true).groupExpanded);
+    if (!memberId || drivingRef.current || transitionRef.current) return;
+    transitionRef.current = true;
+    setSummary(null);
     tripStartRef.current = Date.now();
     tripDistanceRef.current = 0;
     tripMaxRef.current = 0;
@@ -297,6 +308,12 @@ export default function Drive() {
         }).select("id").single()
       : { data: null };
     if (data) tripIdRef.current = data.id;
+    else if (getSettings().saveHistory) toast.error("Istoricul nu a putut fi pornit; vei primi totuși rezumatul cursei.");
+    tripStartRef.current = Date.now();
+    drivingRef.current = true;
+    transitionRef.current = false;
+    setIsDriving(true);
+    setSheetOpen(tripPresentation(true).groupExpanded);
     toast.success("Cursă pornită");
     const liveNow = others.filter((o) => o.is_driving && Date.now() - new Date(o.last_update).getTime() < 120_000).length;
     if (!data && liveNow >= 1) window.__lovableEvents?.track?.("project.shared_ride_started", { live_members: liveNow + 1 });
@@ -308,27 +325,43 @@ export default function Drive() {
   };
 
   const stopDrive = async () => {
+    if (!drivingRef.current || transitionRef.current) return;
+    transitionRef.current = true;
+    drivingRef.current = false;
+    const endedAt = Date.now();
+    const totals = tripSummary(tripDistanceRef.current, tripStartRef.current, endedAt, tripMaxRef.current);
+    const tripId = tripIdRef.current;
+    tripIdRef.current = null;
     setIsDriving(false);
     setSheetOpen(tripPresentation(false).groupExpanded);
-    await flushPoints();
-    if (memberId) {
-      await supabase.from("members").update(
-        getSettings().hideWhenStopped ? { is_driving: false, lat: null, lng: null, speed_kmh: null } : { is_driving: false },
-      ).eq("id", memberId);
+    let saved = false;
+    let saveFailed = getSettings().saveHistory && !tripId;
+    try {
+      await flushPoints();
+      if (memberId) {
+        const { error } = await supabase.from("members").update(
+          getSettings().hideWhenStopped ? { is_driving: false, lat: null, lng: null, speed_kmh: null } : { is_driving: false },
+        ).eq("id", memberId);
+        if (error) toast.error("Oprirea nu a putut fi transmisă prietenilor. Poziția ta va fi marcată ca învechită.");
+      }
+      if (tripId) {
+        const avg = tripCountRef.current > 0 ? tripSumRef.current / tripCountRef.current : 0;
+        const { error } = await supabase.from("trips").update({
+          ended_at: new Date(endedAt).toISOString(),
+          distance_m: totals.distanceM,
+          max_speed_kmh: totals.maxSpeedKmh,
+          avg_speed_kmh: avg,
+          duration_s: totals.durationS,
+        }).eq("id", tripId);
+        saved = !error;
+        saveFailed = !!error || pointBufferRef.current.length > 0;
+      }
+    } catch {
+      saveFailed = !!tripId || getSettings().saveHistory;
+    } finally {
+      setSummary({ ...totals, saved, saveFailed });
+      transitionRef.current = false;
     }
-    if (tripIdRef.current) {
-      const duration = Math.round((Date.now() - tripStartRef.current) / 1000);
-      const avg = tripCountRef.current > 0 ? tripSumRef.current / tripCountRef.current : 0;
-      await supabase.from("trips").update({
-        ended_at: new Date().toISOString(),
-        distance_m: Math.round(tripDistanceRef.current),
-        max_speed_kmh: tripMaxRef.current,
-        avg_speed_kmh: avg,
-        duration_s: duration,
-      }).eq("id", tripIdRef.current);
-      tripIdRef.current = null;
-    }
-    toast.success(getSettings().saveHistory ? "Cursă oprită și salvată" : "Cursă oprită");
   };
 
   // Auto-stop after 10 minutes without movement
@@ -452,6 +485,7 @@ export default function Drive() {
     <div className="relative h-dvh w-full overflow-hidden">
       <LiveMap
         token={token}
+        now={now}
         cameraPadding={cameraPadding}
         members={members}
         selfDeviceId={deviceId}
@@ -509,10 +543,10 @@ export default function Drive() {
       </div>}
 
       <div ref={dockRef} className="absolute inset-x-0 bottom-0">
-        <DriveDock driving={isDriving} speed={me?.speed_kmh ?? 0} hideSpeed={hideSpeed} units={settings.units}
+        <DriveDock driving={isDriving} speed={me?.speed_kmh ?? 0} hideSpeed={hideSpeed || (isDriving && (!me || positionFreshness(me.last_update, me.lat != null && me.lng != null, now).stale))} units={settings.units} startDisabled={!memberId}
           destination={destination ? destination.label ?? "Punct ales" : null} nextStop={isDriving ? waypoints[0]?.label : undefined}
           route={routes.find((r) => r.memberId === me?.id)} code={code} count={members.length}
-          liveCount={others.filter(o => o.is_driving && Date.now() - new Date(o.last_update).getTime() < 120_000).length + (isDriving ? 1 : 0)}
+          liveCount={members.filter(m => m.is_driving && !positionFreshness(m.last_update, m.lat != null && m.lng != null, now).stale).length}
           expanded={sheetOpen} onExpand={() => setSheetOpen(!sheetOpen)} onStart={startDrive} onStop={stopDrive}
           onCenter={centerSelf} onChat={() => setChatOpen(true)} onRoute={() => setDestDialogOpen(true)} onCopy={copyCode} onShare={shareRoom}>
           {others.length === 0 && <div className="flex items-center justify-between gap-3 py-2">
@@ -521,19 +555,23 @@ export default function Drive() {
           {sortedMembers.map((m) => {
             const route = routes.find((r) => r.memberId === m.id);
             const progress = progressFor(m.id, route?.distanceM ?? null);
-            const live = m.is_driving && Date.now() - new Date(m.last_update).getTime() < 120_000;
+            const freshness = positionFreshness(m.last_update, m.lat != null && m.lng != null, now);
+            const live = m.is_driving && !freshness.stale;
             return <Button key={m.id} variant="ghost" onClick={() => focusMember(m)} className="relative flex h-auto min-h-16 w-full justify-between gap-3 overflow-hidden rounded-none border-b border-border px-1 py-3 text-left">
               <div className="flex min-w-0 flex-1 items-center gap-3">
                 <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-border text-xs font-semibold" style={{ color: m.color }}>{m.nickname.slice(0, 1).toUpperCase()}</span>
-                <div className="min-w-0"><div className="flex items-center gap-2"><span className="truncate text-sm font-semibold">{m.nickname}{m.device_id === deviceId ? " (tu)" : ""}</span><span className={live ? "text-[10px] text-speed-low" : "text-[10px] text-muted-foreground"}>{live ? "live" : "oprit"}</span></div>
-                <p className="mt-1 truncate text-[11px] text-muted-foreground">{route ? `${formatDistanceUnit(route.distanceM, settings.units)} · ETA ${formatEta(route.durationS)}` : ago(m.last_update)}</p></div>
+                <div className="min-w-0"><div className="flex items-center gap-2"><span className="truncate text-sm font-semibold">{m.nickname}{m.device_id === deviceId ? " (tu)" : ""}</span><span className={live ? "text-[10px] text-speed-low" : "text-[10px] text-muted-foreground"}>{live ? "live" : m.is_driving ? "GPS în așteptare" : "oprit"}</span></div>
+                <p className="mt-1 truncate text-[11px] text-muted-foreground">{route ? `${formatDistanceUnit(route.distanceM, settings.units)} · ETA ${formatEta(route.durationS)}` : ""}</p>
+                <p className={freshness.stale ? "mt-1 text-[10px] text-speed-mid" : "mt-1 text-[10px] text-speed-low"}>{freshness.label}</p></div>
               </div>
-              <div className="shrink-0 text-right"><span className="text-lg font-semibold tabular-nums">{m.hide_speed ? "—" : Math.round(convertSpeed(m.speed_kmh ?? 0, settings.units))}</span><span className="ml-1 text-[10px] text-muted-foreground">{m.hide_speed ? "" : speedUnitLabel(settings.units)}</span></div>
+              <div className="shrink-0 text-right"><span className="text-lg font-semibold tabular-nums">{m.hide_speed || freshness.stale ? "—" : Math.round(convertSpeed(m.speed_kmh ?? 0, settings.units))}</span><span className="ml-1 text-[10px] text-muted-foreground">{m.hide_speed ? "" : speedUnitLabel(settings.units)}</span></div>
               {progress != null && <span className="absolute inset-x-0 bottom-0 h-0.5 bg-border"><span className="block h-full bg-primary" style={{ width: `${Math.round(progress * 100)}%` }} /></span>}
             </Button>;
           })}
         </DriveDock>
       </div>
+
+      <TripSummaryDialog summary={summary} units={settings.units} onClose={() => setSummary(null)} />
 
       <DestinationDialog
         open={destDialogOpen}
@@ -605,14 +643,6 @@ export default function Drive() {
       />
     </div>
   );
-}
-
-function ago(iso: string) {
-  const s = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 1000));
-  if (s < 10) return "acum";
-  if (s < 60) return `acum ${s}s`;
-  if (s < 3600) return `acum ${Math.floor(s / 60)} min`;
-  return `acum ${Math.floor(s / 3600)} h`;
 }
 
 function beep() {

@@ -20,3 +20,5 @@
 ## Drive presentation
 - Keep trip presentation in DriveDock and trip transitions in drive-view without changing saved GPS/map settings; why: driving UI must not override per-device preferences.
 - Measure the header and dock to share camera padding with LiveMap and group framing; why: member pins must stay in the unobscured map area.
+- Derive GPS freshness from position-write timestamps in geo helpers and refresh display age with a local clock; why: stalled realtime updates must become visibly stale without database polling.
+- Track trip totals independently of history saving and present completion in TripSummaryDialog; why: every stopped trip needs a summary even when recording is disabled.

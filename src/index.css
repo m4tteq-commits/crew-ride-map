@@ -237,6 +237,17 @@
   box-shadow: var(--shadow-card);
 }
 .driver-pin-name { display: inline-block; max-width: 76px; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
+.driver-pin-freshness {
+  margin-top: 3px; padding: 2px 6px; border-radius: var(--radius);
+  background: hsl(var(--card)); border: 1px solid hsl(var(--border));
+  color: hsl(var(--speed-low)); font-size: 10px; line-height: 14px;
+  white-space: nowrap; font-variant-numeric: tabular-nums;
+}
+.driver-pin[data-stale="true"] .driver-pin-freshness { color: hsl(var(--speed-mid)); border-color: hsl(var(--speed-mid) / 0.6); }
+.driver-pin[data-stale="true"] .driver-pin-dot { background: hsl(var(--muted)) !important; }
+.driver-pin[data-stale="true"] .driver-pin-pulse { display: none; }
+.driver-pin[data-stale="true"] .driver-pin-arrow { visibility: hidden !important; }
+.driver-pin[data-stale="true"] .driver-pin-speed { display: none; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
   .driver-pin-pulse { animation: none; opacity: 0.15; }

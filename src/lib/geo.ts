@@ -127,3 +127,25 @@ export function formatDistanceUnit(meters: number, unit: SpeedUnit): string {
 export function approximateCoord(v: number): number {
   return Math.round(v / 0.005) * 0.005;
 }
+
+/** Allow three missed updates even with the 10-second battery preset. */
+export const GPS_STALE_MS = 30_000;
+export function positionFreshness(lastUpdate: string, hasPosition: boolean, now = Date.now()) {
+  const timestamp = Date.parse(lastUpdate);
+  if (!hasPosition || !Number.isFinite(timestamp)) {
+    return { stale: true, ageSeconds: null, label: "Fără poziție GPS" };
+  }
+  const ageMs = Math.max(0, now - timestamp);
+  const ageSeconds = Math.floor(ageMs / 1000);
+  const age = ageSeconds < 60 ? `${ageSeconds} s` : ageSeconds < 3600 ? `${Math.floor(ageSeconds / 60)} min` : `${Math.floor(ageSeconds / 3600)} h`;
+  const stale = ageMs >= GPS_STALE_MS;
+  return { stale, ageSeconds, label: stale ? `GPS învechit · ${age}` : `GPS · ${age}` };
+}
+
+export function tripSummary(distanceM: number, startedAt: number, endedAt: number, maxSpeedKmh: number) {
+  return {
+    distanceM: Math.max(0, Math.round(distanceM)),
+    durationS: Math.max(0, Math.round((endedAt - startedAt) / 1000)),
+    maxSpeedKmh: Math.max(0, maxSpeedKmh),
+  };
+}

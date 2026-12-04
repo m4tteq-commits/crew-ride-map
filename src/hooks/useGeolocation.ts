@@ -41,8 +41,8 @@ export function useGeolocation({ enabled, onSample, precisionMode = "balanced", 
 
     let cancelled = false;
 
-    const handle = (lat: number, lng: number, gpsSpeed: number | null, heading: number | null, accuracy: number | null) => {
-      const now = Date.now();
+    const handle = (lat: number, lng: number, gpsSpeed: number | null, heading: number | null, accuracy: number | null, timestamp: number) => {
+      const now = timestamp;
       const fix: RawFix = { lat, lng, accuracy, timestamp: now };
       // Drop imprecise readings and impossible jumps
       if (!isPlausibleFix(fix, lastFixRef.current, maxAccuracyM)) return;
@@ -80,7 +80,7 @@ export function useGeolocation({ enabled, onSample, precisionMode = "balanced", 
               if (cancelled) return;
               if (err) { setError(err.message); return; }
               if (!pos) return;
-              handle(pos.coords.latitude, pos.coords.longitude, pos.coords.speed ?? null, pos.coords.heading ?? null, pos.coords.accuracy ?? null);
+              handle(pos.coords.latitude, pos.coords.longitude, pos.coords.speed ?? null, pos.coords.heading ?? null, pos.coords.accuracy ?? null, pos.timestamp);
             }
           );
           watchIdRef.current = id;
@@ -92,7 +92,7 @@ export function useGeolocation({ enabled, onSample, precisionMode = "balanced", 
           const id = navigator.geolocation.watchPosition(
             (pos) => {
               if (cancelled) return;
-              handle(pos.coords.latitude, pos.coords.longitude, pos.coords.speed ?? null, pos.coords.heading ?? null, pos.coords.accuracy ?? null);
+              handle(pos.coords.latitude, pos.coords.longitude, pos.coords.speed ?? null, pos.coords.heading ?? null, pos.coords.accuracy ?? null, pos.timestamp);
             },
             (err) => setError(err.code === 1 ? "DENIED" : err.message),
             { ...geoOptions(precisionMode), timeout: 10000 }

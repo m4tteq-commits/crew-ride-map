@@ -11,6 +11,7 @@ interface Props {
   onExpand: () => void; onStart: () => void; onStop: () => void;
   onCenter: () => void; onChat: () => void; onRoute: () => void;
   onCopy: () => void; onShare: () => void; children: ReactNode;
+  startDisabled?: boolean;
 }
 
 export function DriveDock(p: Props) {
@@ -53,7 +54,7 @@ export function DriveDock(p: Props) {
         <Button variant="secondary" onClick={p.onCenter} className="h-14 px-0" aria-label="Centrează pe mine" title="Centrează pe mine"><Crosshair className="!h-6 !w-6" /></Button>
         <Button variant="secondary" onClick={p.onChat} className="h-14 px-2"><MessageCircle />Mesaj</Button>
         <Button variant="destructive" onClick={p.onStop} className="h-14 px-2" aria-label="Oprește cursa"><Square />Oprește</Button>
-      </div> : <Button onClick={p.onStart} className="h-12 w-full text-base font-semibold"><Play />Pornește cursa</Button>}
+      </div> : <Button onClick={p.onStart} disabled={p.startDisabled} className="h-12 w-full text-base font-semibold"><Play />Pornește cursa</Button>}
     </div>
   </section>;
 }

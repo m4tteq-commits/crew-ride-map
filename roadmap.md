@@ -3,3 +3,8 @@
 - [x] Panou grup și mod de condus aerisit.
 - [x] Panouri secundare și avertizări coerente.
 - [x] 21 de teste trecute; cursă verificată cu cont de test, locație simulată, hartă reală și trei dimensiuni de ecran.
+
+# Poziții GPS și rezumat cursă
+- [x] Indicator de vechime și avertizare GPS învechit pe hartă (după 30 s).
+- [x] Rezumat după oprire, inclusiv fără salvarea istoricului.
+- [x] 26 de teste trecute; GPS recent/învechit, cursă salvată și citită din istoric, rezumat fără istoric verificate cu cont de test pe telefon și calculator.
