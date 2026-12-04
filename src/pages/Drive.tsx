@@ -9,9 +9,10 @@ import { LiveMap } from "@/components/LiveMap";
 import { MapboxTokenPrompt } from "@/components/MapboxTokenPrompt";
 import { SpeedBadge } from "@/components/SpeedBadge";
 import { DestinationDialog } from "@/components/DestinationDialog";
+import { StopsDialog } from "@/components/StopsDialog";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { ArrowLeft, Crosshair, Users, Play, Square, Copy, MapPin, Flag, Share2, Layers, WifiOff, ChevronDown, ChevronUp, EyeOff, Eye, Bell, LocateOff, Box } from "lucide-react";
+import { ArrowLeft, Crosshair, Users, Play, Square, Copy, MapPin, Flag, Share2, Layers, WifiOff, ChevronDown, ChevronUp, EyeOff, Eye, Bell, LocateOff, Box, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 import { haversineMeters, formatDistance, formatEta, writeIntervalMs, ARRIVED_RADIUS_M, AUTO_STOP_IDLE_MS, STATIONARY_KMH } from "@/lib/geo";
 import type { RouteInfo, MapStyleKey } from "@/components/LiveMap";
@@ -187,6 +188,7 @@ export default function Drive() {
     };
   }, [memberId]);
 
+  const [stopsOpen, setStopsOpen] = useState(false);
   const me = useMemo(() => members.find((m) => m.device_id === deviceId), [members, deviceId]);
   const others = useMemo(() => members.filter((m) => m.device_id !== deviceId), [members, deviceId]);
   const sortedMembers = useMemo(() => {
@@ -397,6 +399,9 @@ export default function Drive() {
             >
               <Flag className="h-4 w-4" />
             </Button>
+            <Button size="icon" variant="secondary" onClick={() => setStopsOpen(true)} className="rounded-full shadow-card" aria-label="Opriri recomandate">
+              <Sparkles className="h-4 w-4" />
+            </Button>
           </div>
         </div>
       </div>
@@ -509,6 +514,13 @@ export default function Drive() {
         currentLabel={destination?.label}
         onPick={(lat, lng, label) => setDestination(lat, lng, label)}
         onClear={clearDestination}
+      />
+
+      <StopsDialog
+        open={stopsOpen}
+        onOpenChange={setStopsOpen}
+        defaultDestination={destination?.label ?? undefined}
+        origin={me?.lat != null && me?.lng != null ? `${me.lat.toFixed(4)}, ${me.lng.toFixed(4)}` : undefined}
       />
 
       <DriveSettingsDialog

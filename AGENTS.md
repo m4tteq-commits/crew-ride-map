@@ -10,3 +10,4 @@
 - App requires sign-in (email or Google) via a gate in App.tsx; why: database rules scope data to the signed-in account.
 - trips/members/rooms rows get the owner from `auth.uid()` column defaults; why: inserts need no client-side user id.
 - Stale member cleanup goes through the `cleanup_stale_members` RPC; why: members may only delete their own row directly.
+- AI stop recommendations run in the `recommend-stops` edge function (AI Gateway SDK, signed-in users only); why: keep prompts and the API key server-side.
