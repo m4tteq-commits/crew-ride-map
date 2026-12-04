@@ -16,3 +16,7 @@
 - AI stop-order optimisation runs in the `optimize-stops` edge function and only reorders `rooms.waypoints` after the user taps Apply; why: the server validates the AI order is a permutation.
 - Route-change notifications compare rooms realtime updates and skip changes where `route_changed_by` is the current user; why: the author should not be notified of their own edit.
 - Shared-ride stats come from the `weekly_shared_rides` RPC over `trips.room_id` (a trip started while another member's trip in the room was ongoing); why: visit analytics are not readable from the app.
+
+## Drive presentation
+- Keep trip presentation in DriveDock and trip transitions in drive-view without changing saved GPS/map settings; why: driving UI must not override per-device preferences.
+- Measure the header and dock to share camera padding with LiveMap and group framing; why: member pins must stay in the unobscured map area.

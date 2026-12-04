@@ -25,6 +25,7 @@ export interface RouteInfo {
 
 interface Props {
   token: string;
+  cameraPadding?: { top: number; bottom: number; left: number; right: number };
   members: Member[];
   selfDeviceId: string;
   followSelf: boolean;
@@ -42,7 +43,7 @@ interface Props {
   showOthersRoutes?: boolean;
 }
 
-export function LiveMap({ token, members, selfDeviceId, followSelf, destination, waypoints = [], bubbles = {}, onMapReady, onLongPress, onRoutesUpdate, mapStyle = "dark", tilted = false, units = "kmh", rotateWithHeading = false, showOthersRoutes = true }: Props) {
+export function LiveMap({ token, cameraPadding, members, selfDeviceId, followSelf, destination, waypoints = [], bubbles = {}, onMapReady, onLongPress, onRoutesUpdate, mapStyle = "dark", tilted = false, units = "kmh", rotateWithHeading = false, showOthersRoutes = true }: Props) {
   const onRoutesUpdateRef = useRef(onRoutesUpdate);
   onRoutesUpdateRef.current = onRoutesUpdate;
   const containerRef = useRef<HTMLDivElement>(null);
@@ -75,6 +76,12 @@ export function LiveMap({ token, members, selfDeviceId, followSelf, destination,
         type: "geojson",
         data: { type: "FeatureCollection", features: [] },
       });
+      const outline = getComputedStyle(document.documentElement).getPropertyValue("--route-outline").trim();
+      map.addLayer({
+        id: "routes-outline", type: "line", source: "routes",
+        layout: { "line-cap": "round", "line-join": "round" },
+        paint: { "line-color": `hsl(${outline})`, "line-width": ["case", ["==", ["get", "self"], true], 9, 4], "line-opacity": ["case", ["==", ["get", "self"], true], 0.9, 0.25] },
+      });
       map.addLayer({
         id: "routes-line",
         type: "line",
@@ -82,8 +89,8 @@ export function LiveMap({ token, members, selfDeviceId, followSelf, destination,
         layout: { "line-cap": "round", "line-join": "round" },
         paint: {
           "line-color": ["get", "color"],
-          "line-width": 4,
-          "line-opacity": 0.85,
+          "line-width": ["case", ["==", ["get", "self"], true], 5, 3],
+          "line-opacity": ["case", ["==", ["get", "self"], true], 1, 0.4],
         },
       });
       setStyleTick((t) => t + 1);
@@ -126,6 +133,13 @@ export function LiveMap({ token, members, selfDeviceId, followSelf, destination,
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !cameraPadding) return;
+    map.setPadding(cameraPadding);
+    map.resize();
+  }, [cameraPadding, token]);
 
   // Sync member markers
   useEffect(() => {
@@ -177,7 +191,8 @@ export function LiveMap({ token, members, selfDeviceId, followSelf, destination,
       }
       el.style.opacity = m.is_driving ? "1" : "0.45";
       const bubble = el.querySelector<HTMLElement>("[data-bubble]");
-      const text = (m as { user_id?: string | null }).user_id ? bubbles[(m as { user_id?: string | null }).user_id!] : undefined;
+      const userId = (m as { user_id?: string | null }).user_id;
+      const text = userId ? bubbles[userId] : undefined;
       if (bubble) {
         if (text) { bubble.textContent = text; bubble.hidden = false; el.style.opacity = "1"; }
         else bubble.hidden = true;
@@ -210,10 +225,10 @@ export function LiveMap({ token, members, selfDeviceId, followSelf, destination,
       const me = members.find((m) => m.device_id === selfDeviceId);
       if (me?.lat != null && me?.lng != null) {
         const rotate = rotateWithHeading && me.heading != null && (me.speed_kmh ?? 0) >= 5;
-        map.easeTo({ center: [me.lng, me.lat], duration: 600, ...(rotate ? { bearing: me.heading! } : {}) });
+        map.easeTo({ center: [me.lng, me.lat], duration: 600, ...(rotate && me.heading != null ? { bearing: me.heading } : {}) });
       }
     }
-  }, [members, followSelf, selfDeviceId, bubbles, units, rotateWithHeading]);
+  }, [members, followSelf, selfDeviceId, bubbles, units, rotateWithHeading, cameraPadding]);
 
   // Reset north-up when rotation is turned off
   useEffect(() => {
@@ -301,9 +316,10 @@ export function LiveMap({ token, members, selfDeviceId, followSelf, destination,
       const now = Date.now();
       const results = await Promise.all(
         drivers.map(async (m) => {
+          if (m.lat == null || m.lng == null) return null;
           const cached = routeCacheRef.current[m.id];
           if (cached && cached.destKey === destKey &&
-              !shouldRefetchRoute(cached, { lat: m.lat!, lng: m.lng!, at: now })) {
+              !shouldRefetchRoute(cached, { lat: m.lat, lng: m.lng, at: now })) {
             return { feature: cached.feature, info: cached.info };
           }
           try {
@@ -312,9 +328,9 @@ export function LiveMap({ token, members, selfDeviceId, followSelf, destination,
             const data = await res.json();
             const route = data.routes?.[0];
             if (!route) return null;
-            const feature = { type: "Feature" as const, properties: { color: m.color }, geometry: route.geometry };
+            const feature = { type: "Feature" as const, properties: { color: m.color, self: m.device_id === selfDeviceId }, geometry: route.geometry };
             const info: RouteInfo = { memberId: m.id, distanceM: route.distance, durationS: route.duration };
-            routeCacheRef.current[m.id] = { lat: m.lat!, lng: m.lng!, at: now, feature, info, destKey };
+            routeCacheRef.current[m.id] = { lat: m.lat, lng: m.lng, at: now, feature, info, destKey };
             return { feature, info };
           } catch {
             return cached ? { feature: cached.feature, info: cached.info } : null;
@@ -354,5 +370,5 @@ export function LiveMap({ token, members, selfDeviceId, followSelf, destination,
 }
 
 function escapeHtml(s: string) {
-  return s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
+  return s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c] ?? c));
 }
