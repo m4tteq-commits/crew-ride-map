@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { addTripSample, createTripProgress, restoreTripProgress, summarizeTripProgress } from "./trip-session";
+import { canResumeTrip, type ActiveTrip } from "./navigation";
 
 describe("trip progress", () => {
   it("accumulates distance and speed totals and summarizes a completed trip", () => {
@@ -26,5 +27,22 @@ describe("trip progress", () => {
 
     expect(progress).toMatchObject({ distanceM: 500, maxSpeedKmh: 80, speedSum: 90, samples: 2, lastPoint: null });
     expect(summarizeTripProgress(progress, 31_000).avgSpeedKmh).toBe(45);
+  });
+
+  it("requires an interrupted trip to match the room and remain within the resume window", () => {
+    const saved: ActiveTrip = {
+      code: "BLUE-FOX-42",
+      tripId: "trip-1",
+      startedAt: 1_000,
+      savedAt: 10_000,
+      distanceM: 500,
+      maxKmh: 80,
+      speedSum: 160,
+      samples: 4,
+    };
+
+    expect(canResumeTrip(saved, "BLUE-FOX-42", 11_000)).toBe(true);
+    expect(canResumeTrip(saved, "RED-WOLF-9", 11_000)).toBe(false);
+    expect(canResumeTrip(saved, "BLUE-FOX-42", 10_000 + 2 * 60 * 60 * 1000 + 1)).toBe(false);
   });
 });

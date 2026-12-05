@@ -9,6 +9,7 @@ import { ArrowLeft, Download, Gauge, MapPin, Timer } from "lucide-react";
 import { tripToGpx } from "@/lib/navigation";
 import { formatDistance, formatDuration } from "@/lib/geo";
 import { MapboxTokenPrompt } from "./MapboxTokenPrompt";
+import type { Tables } from "@/integrations/supabase/types";
 
 interface Props {
   tripId: string;
@@ -18,7 +19,7 @@ interface Props {
 export function TripDetail({ tripId, onBack }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [token, setToken] = useState<string | null>(getMapboxToken());
-  const [trip, setTrip] = useState<any>(null);
+  const [trip, setTrip] = useState<Tables<"trips"> | null>(null);
   const [points, setPoints] = useState<{ lat: number; lng: number; speed_kmh: number | null; recorded_at: string }[]>([]);
 
   useEffect(() => {
@@ -28,7 +29,7 @@ export function TripDetail({ tripId, onBack }: Props) {
         supabase.from("trip_points").select("lat,lng,speed_kmh,recorded_at").eq("trip_id", tripId).order("recorded_at"),
       ]);
       setTrip(t);
-      setPoints((p ?? []) as any);
+      setPoints((p ?? []) as Tables<"trip_points">[]);
     })();
   }, [tripId]);
 
