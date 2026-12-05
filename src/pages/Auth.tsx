@@ -27,8 +27,9 @@ export default function Auth() {
         const { error } = await supabase.auth.signInWithPassword({ email, password });
         if (error) throw error;
       }
-    } catch (err: any) {
-      toast.error(err?.message ?? "Eroare la autentificare");
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : "Eroare la autentificare";
+      toast.error(message);
     } finally {
       setBusy(false);
     }

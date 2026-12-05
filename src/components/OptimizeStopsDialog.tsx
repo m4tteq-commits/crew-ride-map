@@ -40,7 +40,10 @@ export function OptimizeStopsDialog({ open, onOpenChange, destination, stops, or
     setLoading(false);
     if (error || data?.error) {
       let msg = data?.error;
-      try { msg = msg ?? (await (error as any)?.context?.json())?.error; } catch { /* ignore */ }
+      try {
+        const context = (error as unknown as { context?: { json: () => Promise<{ error?: string }> } }).context;
+        msg = msg ?? (await context?.json())?.error;
+      } catch { /* ignore */ }
       setError(msg ?? "Nu s-a putut calcula ordinea");
       return;
     }

@@ -1,15 +1,17 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { lazy, Suspense } from "react";
 import { BrowserRouter, Route, Routes } from "react-router-dom";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import Index from "./pages/Index.tsx";
-import Rooms from "./pages/Rooms.tsx";
-import Drive from "./pages/Drive.tsx";
-import History from "./pages/History.tsx";
-import NotFound from "./pages/NotFound.tsx";
-import Auth from "./pages/Auth.tsx";
 import { useAuth } from "./hooks/useAuth";
+
+const Index = lazy(() => import("./pages/Index"));
+const Rooms = lazy(() => import("./pages/Rooms"));
+const Drive = lazy(() => import("./pages/Drive"));
+const History = lazy(() => import("./pages/History"));
+const NotFound = lazy(() => import("./pages/NotFound"));
+const Auth = lazy(() => import("./pages/Auth"));
 
 const Gate = ({ children }: { children: React.ReactNode }) => {
   const { session, loading } = useAuth();
@@ -27,13 +29,15 @@ const App = () => (
       <Sonner position="top-center" offset={84} mobileOffset={84} duration={3500} />
       <BrowserRouter>
         <Gate>
-        <Routes>
-          <Route path="/" element={<Index />} />
-          <Route path="/rooms" element={<Rooms />} />
-          <Route path="/drive/:code" element={<Drive />} />
-          <Route path="/history" element={<History />} />
-          <Route path="*" element={<NotFound />} />
-        </Routes>
+        <Suspense fallback={<div className="min-h-screen" />}>
+          <Routes>
+            <Route path="/" element={<Index />} />
+            <Route path="/rooms" element={<Rooms />} />
+            <Route path="/drive/:code" element={<Drive />} />
+            <Route path="/history" element={<History />} />
+            <Route path="*" element={<NotFound />} />
+          </Routes>
+        </Suspense>
         </Gate>
       </BrowserRouter>
     </TooltipProvider>

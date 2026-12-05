@@ -51,7 +51,7 @@ export function DestinationDialog({ open, onOpenChange, token, proximity, curren
         const url = `https://api.mapbox.com/geocoding/v5/mapbox.places/${encodeURIComponent(query)}.json?${params}`;
         const res = await fetch(url);
         const data = await res.json();
-        setResults((data.features ?? []).map((f: any) => ({
+        setResults((data.features ?? []).map((f: { id: string; place_name: string; center: [number, number] }) => ({
           id: f.id, place_name: f.place_name, center: f.center,
         })));
       } catch {

@@ -31,6 +31,26 @@ export interface RouteInfo {
   speedLimitKmh?: number | null;
 }
 
+interface RouteFeature {
+  type: "Feature";
+  properties: { color: string; self: boolean };
+  geometry: { type: "LineString"; coordinates: [number, number][] };
+}
+
+interface DirectionsResponse {
+  routes?: {
+    distance: number;
+    duration: number;
+    geometry: RouteFeature["geometry"];
+    legs?: {
+      steps?: {
+        maneuver?: { instruction?: string; location?: [number, number] };
+      }[];
+      annotation?: { maxspeed?: { speed?: number; unit?: string; unknown?: boolean; none?: boolean }[] };
+    }[];
+  }[];
+}
+
 interface Props {
   token: string;
   now: number;
@@ -61,7 +81,7 @@ export function LiveMap({ token, now, cameraPadding, members, selfDeviceId, foll
   const destMarkerRef = useRef<mapboxgl.Marker | null>(null);
   const animRef = useRef<Record<string, { from: [number, number]; to: [number, number]; start: number }>>({});
   const rafRef = useRef<number | null>(null);
-  const routeCacheRef = useRef<Record<string, { lat: number; lng: number; at: number; feature: any; info: RouteInfo; destKey: string }>>({});
+  const routeCacheRef = useRef<Record<string, { lat: number; lng: number; at: number; feature: RouteFeature; info: RouteInfo; destKey: string }>>({});
   const [styleTick, setStyleTick] = useState(0);
   const onLongPressRef = useRef(onLongPress);
   onLongPressRef.current = onLongPress;
@@ -349,14 +369,14 @@ export function LiveMap({ token, now, cameraPadding, members, selfDeviceId, foll
           try {
             const url = `https://api.mapbox.com/directions/v5/mapbox/driving/${m.lng},${m.lat};${wpPath ? wpPath + ";" : ""}${destination.lng},${destination.lat}?geometries=geojson&overview=full${m.device_id === selfDeviceId ? "&steps=true&language=ro&annotations=maxspeed" : ""}&access_token=${token}`;
             const res = await fetch(url);
-            const data = await res.json();
+            const data = await res.json() as DirectionsResponse;
             const route = data.routes?.[0];
             if (!route) return null;
             const feature = { type: "Feature" as const, properties: { color: m.color, self: m.device_id === selfDeviceId }, geometry: route.geometry };
             const info: RouteInfo = { memberId: m.id, distanceM: route.distance, durationS: route.duration };
             if (m.device_id === selfDeviceId) {
               info.coords = route.geometry?.coordinates;
-              info.steps = (route.legs ?? []).flatMap((l: any) => (l.steps ?? []).map((st: any) => ({
+              info.steps = (route.legs ?? []).flatMap((l) => (l.steps ?? []).map((st) => ({
                 instruction: st.maneuver?.instruction ?? "", lng: st.maneuver?.location?.[0], lat: st.maneuver?.location?.[1],
               }))).filter((st: RouteStep) => st.instruction && st.lat != null);
               info.speedLimitKmh = speedLimitKmh(route.legs?.[0]?.annotation?.maxspeed?.[0]);
@@ -370,7 +390,7 @@ export function LiveMap({ token, now, cameraPadding, members, selfDeviceId, foll
       );
 
       if (cancelled) return;
-      const valid = results.filter(Boolean) as { feature: any; info: RouteInfo }[];
+      const valid = results.filter((r): r is { feature: RouteFeature; info: RouteInfo } => r !== null);
       source.setData({
         type: "FeatureCollection",
         features: valid.filter((r) => shown.has(r.info.memberId)).map((r) => r.feature),

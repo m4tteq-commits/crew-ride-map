@@ -1,12 +1,12 @@
 import type { Json } from "@/integrations/supabase/types";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
 import { getDeviceId, getMapboxToken, getProfile, getPref, setPref, setPendingRoom } from "@/lib/device";
 import { useGeolocation, GeoSample } from "@/hooks/useGeolocation";
 import { useRoomMembers } from "@/hooks/useRoomMembers";
 import { useRoom } from "@/hooks/useRoom";
-import { LiveMap } from "@/components/LiveMap";
+const LiveMap = lazy(() => import("@/components/LiveMap").then((module) => ({ default: module.LiveMap })));
 import { MapboxTokenPrompt } from "@/components/MapboxTokenPrompt";
 import { DestinationDialog } from "@/components/DestinationDialog";
 import { StopsDialog } from "@/components/StopsDialog";
@@ -33,7 +33,7 @@ import { useWakeLock } from "@/hooks/useWakeLock";
 import { useOnline } from "@/hooks/useOnline";
 import { useRoomNotifications } from "@/hooks/useRoomNotifications";
 import { SettingsDialog } from "@/components/SettingsDialog";
-import mapboxgl from "mapbox-gl";
+import type mapboxgl from "mapbox-gl";
 import { InviteDialog } from "@/components/InviteDialog";
 import { nextManeuver, externalNavUrl, isNightHour, canResumeTrip, type ActiveTrip } from "@/lib/navigation";
 import { QrCode, Navigation, LogOut, Lock, Unlock, UserMinus } from "lucide-react";
@@ -195,6 +195,24 @@ export default function Drive() {
     const id = window.setInterval(flushPoints, 10000);
     return () => window.clearInterval(id);
   }, [isDriving, flushPoints]);
+
+  // Persist buffered trip data before mobile browsers suspend or close the page.
+  useEffect(() => {
+    if (!isDriving) return;
+    const persist = () => {
+      saveActiveTrip();
+      void flushPoints();
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") persist();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("pagehide", persist);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("pagehide", persist);
+    };
+  }, [isDriving, saveActiveTrip, flushPoints]);
 
   useWakeLock(isDriving && settings.keepScreenOn);
 
@@ -544,25 +562,27 @@ export default function Drive() {
 
   return (
     <div className="relative h-dvh w-full overflow-hidden">
-      <LiveMap
-        token={token}
-        now={now}
-        cameraPadding={cameraPadding}
-        members={members}
-        selfDeviceId={deviceId}
-        followSelf={followSelf}
-        destination={destination}
-        waypoints={waypoints}
-        bubbles={bubbles}
-        onMapReady={(m) => { mapRef.current = m; }}
-        onLongPress={handleLongPress}
-        onRoutesUpdate={setRoutes}
-        mapStyle={effectiveStyle}
-        tilted={tilted && isDriving}
-        units={settings.units}
-        rotateWithHeading={settings.rotateWithHeading && isDriving}
-        showOthersRoutes={settings.showOthersRoutes}
-      />
+      <Suspense fallback={<div className="absolute inset-0 bg-background" />}>
+        <LiveMap
+          token={token}
+          now={now}
+          cameraPadding={cameraPadding}
+          members={members}
+          selfDeviceId={deviceId}
+          followSelf={followSelf}
+          destination={destination}
+          waypoints={waypoints}
+          bubbles={bubbles}
+          onMapReady={(m) => { mapRef.current = m; }}
+          onLongPress={handleLongPress}
+          onRoutesUpdate={setRoutes}
+          mapStyle={effectiveStyle}
+          tilted={tilted && isDriving}
+          units={settings.units}
+          rotateWithHeading={settings.rotateWithHeading && isDriving}
+          showOthersRoutes={settings.showOthersRoutes}
+        />
+      </Suspense>
 
       <div ref={headerRef} className="pointer-events-none absolute inset-x-0 top-0 safe-top">
         <div className="pointer-events-auto mx-auto flex max-w-3xl items-center justify-between gap-3 px-3 py-3">
