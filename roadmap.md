@@ -1,3 +1,9 @@
+# SEO review fixes
+- [x] Link the existing site icon and verify it in the browser.
+- [x] Evaluate sitemap eligibility: all routes are sign-in gated; no public content pages to list.
+- [x] Clear existing code-check errors and record verified SEO corrections.
+- [ ] Sitemap finding remains unresolved: requires public, indexable content rather than sign-in, rooms or private history.
+
 # Hartă imersivă
 - [x] Hartă, cameră și trasee cu încadrare adaptată comenzilor.
 - [x] Panou grup și mod de condus aerisit.

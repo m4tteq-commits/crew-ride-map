@@ -1,9 +1,5 @@
 import { useEffect } from "react";
 
-interface WakeLockNavigator extends Navigator {
-  wakeLock: { request: (type: "screen") => Promise<{ release: () => Promise<void> }> };
-}
-
 /** Keeps the screen on while `active` (Screen Wake Lock API, where supported). */
 export function useWakeLock(active: boolean) {
   useEffect(() => {
@@ -12,7 +8,7 @@ export function useWakeLock(active: boolean) {
     let cancelled = false;
     const request = async () => {
       try {
-        const l = await (navigator as WakeLockNavigator).wakeLock.request("screen");
+        const l = await navigator.wakeLock.request("screen");
         if (cancelled) l.release(); else lock = l;
       } catch { /* not allowed, ignore */ }
     };

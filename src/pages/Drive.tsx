@@ -33,7 +33,7 @@ import { useWakeLock } from "@/hooks/useWakeLock";
 import { useOnline } from "@/hooks/useOnline";
 import { useRoomNotifications } from "@/hooks/useRoomNotifications";
 import { SettingsDialog } from "@/components/SettingsDialog";
-import type mapboxgl from "mapbox-gl";
+import mapboxgl from "mapbox-gl";
 import { InviteDialog } from "@/components/InviteDialog";
 import { nextManeuver, externalNavUrl, isNightHour, canResumeTrip, type ActiveTrip } from "@/lib/navigation";
 import { QrCode, Navigation, LogOut, Lock, Unlock, UserMinus } from "lucide-react";
