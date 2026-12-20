@@ -20,10 +20,12 @@ export interface AppSettings {
   autoNightMap: boolean;
   showDirections: boolean;
   showSpeedLimit: boolean;
+  largeText: boolean;
   // Trip
   autoStopMin: number | null; // null = never
   arrivalRadiusM: number;
   keepScreenOn: boolean;
+  backgroundTracking: boolean;
   saveHistory: boolean;
   // Alerts
   alertSound: boolean;
@@ -54,9 +56,11 @@ export const DEFAULT_SETTINGS: AppSettings = {
   autoNightMap: true,
   showDirections: true,
   showSpeedLimit: true,
+  largeText: false,
   autoStopMin: 10,
   arrivalRadiusM: 100,
   keepScreenOn: true,
+  backgroundTracking: true,
   saveHistory: true,
   alertSound: false,
   alertVibrate: true,

@@ -4,7 +4,9 @@ import { BrowserRouter, Route, Routes } from "react-router-dom";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { useEffect } from "react";
 import { useAuth } from "./hooks/useAuth";
+import { useSettings } from "./lib/settings";
 
 const Index = lazy(() => import("./pages/Index"));
 const Rooms = lazy(() => import("./pages/Rooms"));
@@ -20,11 +22,19 @@ const Gate = ({ children }: { children: React.ReactNode }) => {
   return <>{children}</>;
 };
 
+/** Applies the per-device "larger text" setting to the whole app. */
+const TextScale = () => {
+  const { settings } = useSettings();
+  useEffect(() => { document.documentElement.style.fontSize = settings.largeText ? "112.5%" : ""; }, [settings.largeText]);
+  return null;
+};
+
 const queryClient = new QueryClient();
 
 const App = () => (
   <QueryClientProvider client={queryClient}>
     <TooltipProvider>
+      <TextScale />
       <Toaster />
       <Sonner position="top-center" offset={84} mobileOffset={84} duration={3500} />
       <BrowserRouter>

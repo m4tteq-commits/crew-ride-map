@@ -130,7 +130,7 @@ export function SettingsDialog(p: Props) {
             </Row>
           </>)}
 
-          {section("map", <MapIcon className="h-4 w-4" />, "Hartă", <>
+          {section("map", <MapIcon className="h-4 w-4" />, "Hartă și afișaj", <>
             <Row label="Stil hartă">
               <Pick label="Stil hartă" value={p.mapStyle} onChange={p.onMapStyleChange}
                 options={[["dark", "Întunecată"], ["navigation", "Navigație"], ["satellite", "Satelit"]]} />
@@ -146,6 +146,7 @@ export function SettingsDialog(p: Props) {
             <SwitchRow id="auto-night" label="Hartă de zi / noapte automată" hint="Cu stilul Navigație, harta e luminoasă ziua și întunecată între 20:00 și 7:00." checked={s.autoNightMap} onChange={(v) => update({ autoNightMap: v })} />
             <SwitchRow id="directions" label="Indicații pas cu pas" hint="Următoarea manevră apare în timpul cursei, când ai destinație." checked={s.showDirections} onChange={(v) => update({ showDirections: v })} />
             <SwitchRow id="speed-limit" label="Arată limita de viteză" hint="Când drumul are limita cunoscută." checked={s.showSpeedLimit} onChange={(v) => update({ showSpeedLimit: v })} />
+            <SwitchRow id="large-text" label="Text mai mare" hint="Mărește textul din toată aplicația." checked={s.largeText} onChange={(v) => update({ largeText: v })} />
           </>)}
 
           {section("trip", <Car className="h-4 w-4" />, "Cursă", <>
@@ -157,6 +158,7 @@ export function SettingsDialog(p: Props) {
             <SliderRow label="Rază de sosire" hint="Cât de aproape înseamnă „a ajuns la destinație”."
               value={s.arrivalRadiusM} min={50} max={500} step={25} suffix="m" onChange={(v) => update({ arrivalRadiusM: v })} />
             <SwitchRow id="screen-on" label="Ecran mereu aprins" hint="În timpul cursei." checked={s.keepScreenOn} onChange={(v) => update({ keepScreenOn: v })} />
+            <SwitchRow id="background" label="Urmărire cu ecranul blocat" hint="Doar în aplicația instalată pe telefon; în browser ține ecranul aprins." checked={s.backgroundTracking} onChange={(v) => update({ backgroundTracking: v })} />
             <SwitchRow id="save-history" label="Salvează cursele în istoric" checked={s.saveHistory} onChange={(v) => update({ saveHistory: v })} />
           </>)}
 

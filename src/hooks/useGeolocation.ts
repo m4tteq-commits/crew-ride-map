@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Geolocation } from "@capacitor/geolocation";
 import { Capacitor } from "@capacitor/core";
 import { haversineMeters, isPlausibleFix, smoothSpeed, RawFix } from "@/lib/geo";
+import { watchBackgroundLocation } from "@/lib/background-location";
 import { geoOptions, smoothingWindow, type PrecisionMode, type Smoothing } from "@/lib/settings";
 
 export interface GeoSample {
@@ -20,6 +21,8 @@ interface Options {
   maxAccuracyM?: number;
   smoothing?: Smoothing;
   stationaryKmh?: number;
+  /** Keep tracking with the screen locked (installed phone app only). */
+  background?: boolean;
 }
 
 /**
@@ -27,11 +30,10 @@ interface Options {
  * the browser's Geolocation API on web. Computes a fallback speed from
  * position deltas when GPS doesn't return one.
  */
-export function useGeolocation({ enabled, onSample, precisionMode = "balanced", maxAccuracyM = 30, smoothing = "light", stationaryKmh = 3 }: Options) {
+export function useGeolocation({ enabled, onSample, precisionMode = "balanced", maxAccuracyM = 30, smoothing = "light", stationaryKmh = 3, background = false }: Options) {
   const [sample, setSample] = useState<GeoSample | null>(null);
   const [error, setError] = useState<string | null>(null);
   const lastRef = useRef<GeoSample | null>(null);
-  const watchIdRef = useRef<string | number | null>(null);
   const lastFixRef = useRef<RawFix | null>(null);
   const speedHistRef = useRef<number[]>([]);
   const isNative = Capacitor.isNativePlatform();
@@ -66,8 +68,21 @@ export function useGeolocation({ enabled, onSample, precisionMode = "balanced", 
       onSample?.(next);
     };
 
+    let stop: (() => void) | null = null;
+    const keep = (fn: () => void) => { if (cancelled) fn(); else stop = fn; };
+
     const start = async () => {
       try {
+        if (isNative && background) {
+          try {
+            keep(await watchBackgroundLocation(
+              (f) => { if (!cancelled) handle(f.lat, f.lng, f.speedMs, f.heading, f.accuracy, f.timestamp); },
+              (code) => { if (!cancelled) setError(code); },
+            ));
+            return;
+          } catch { /* app built without background tracking: use the regular watcher */ }
+          if (cancelled) return;
+        }
         if (isNative) {
           const perm = await Geolocation.requestPermissions();
           if (perm.location !== "granted") {
@@ -83,7 +98,7 @@ export function useGeolocation({ enabled, onSample, precisionMode = "balanced", 
               handle(pos.coords.latitude, pos.coords.longitude, pos.coords.speed ?? null, pos.coords.heading ?? null, pos.coords.accuracy ?? null, pos.timestamp);
             }
           );
-          watchIdRef.current = id;
+          keep(() => { void Geolocation.clearWatch({ id }); });
         } else {
           if (!navigator.geolocation) {
             setError("Geolocația nu este disponibilă în acest browser.");
@@ -97,7 +112,7 @@ export function useGeolocation({ enabled, onSample, precisionMode = "balanced", 
             (err) => setError(err.code === 1 ? "DENIED" : err.message),
             { ...geoOptions(precisionMode), timeout: 10000 }
           );
-          watchIdRef.current = id;
+          keep(() => navigator.geolocation.clearWatch(id));
         }
       } catch (e) {
         setError(e instanceof Error ? e.message : "Eroare locație");
@@ -108,17 +123,12 @@ export function useGeolocation({ enabled, onSample, precisionMode = "balanced", 
 
     return () => {
       cancelled = true;
-      const id = watchIdRef.current;
-      if (id != null) {
-        if (isNative) Geolocation.clearWatch({ id: id as string });
-        else navigator.geolocation.clearWatch(id as number);
-      }
-      watchIdRef.current = null;
+      stop?.();
       lastRef.current = null;
       lastFixRef.current = null;
       speedHistRef.current = [];
     };
-  }, [enabled, isNative, onSample, precisionMode, maxAccuracyM, smoothing, stationaryKmh]);
+  }, [enabled, isNative, background, onSample, precisionMode, maxAccuracyM, smoothing, stationaryKmh]);
 
   return { sample, error };
 }
