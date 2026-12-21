@@ -34,6 +34,8 @@
 - [x] Traseu colorat după viteză și export GPX în istoric, filtru 30 de zile.
 - [x] Ghid la prima deschidere cu explicarea permisiunilor.
 - [x] Ștergerea automată a mesajelor text mai vechi de 7 zile.
-- [ ] Urmărire cu ecranul blocat — necesită aplicația instalată pe telefon (Android/iOS) pentru testare.
-- [ ] Rol de organizator (eliminare membri, blocarea traseului) — aștept decizia lui Matteo dacă e dorit.
-- [ ] Coadă offline pentru mesaje și împărțirea ecranului de condus în părți mai mici.
+- [x] Rol de organizator: blocarea traseului, eliminarea membrilor, ștergerea camerei.
+- [x] Coadă offline pentru mesaje (text și voce), trimisă automat la reconectare.
+- [x] Ecranul de condus împărțit în părți mai mici; panourile secundare se încarcă la prima deschidere.
+- [x] Opțiune „Text mai mare” pentru toată aplicația.
+- [ ] Urmărire cu ecranul blocat: codul e pregătit pentru aplicația instalată (Android/iOS), dar nu a putut fi testat aici; proiectele native au nevoie de permisiunile din README.

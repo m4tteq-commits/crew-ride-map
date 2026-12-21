@@ -21,3 +21,7 @@ Apply both tracks in order with `npm run db:migrate`. This requires the Supabase
 - `src/hooks` coordinates auth, geolocation, rooms, realtime members/messages, and device capabilities.
 - `src/lib` holds testable GPS, navigation, chat, settings, and trip helpers.
 - `supabase/functions` contains authenticated Deno edge functions; `drizzle/migrations` contains the later PostgreSQL changes.
+
+## Screen-locked tracking (native apps)
+
+Trips keep tracking with the screen locked through `@capacitor-community/background-geolocation`, only in the installed Android/iOS app. After `npx cap sync`, the native projects need: on Android, the `ACCESS_FINE_LOCATION`, `ACCESS_COARSE_LOCATION`, `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_LOCATION` and `POST_NOTIFICATIONS` permissions in `AndroidManifest.xml`; on iOS, `location` under `UIBackgroundModes` plus the `NSLocationWhenInUseUsageDescription` and `NSLocationAlwaysAndWhenInUseUsageDescription` texts in `Info.plist`. Without the plugin the app falls back to foreground tracking. This path has not been verified on a device yet.

@@ -1,102 +1,96 @@
-import type { Json } from "@/integrations/supabase/types";
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useNavigate, useParams } from "react-router-dom";
+import type mapboxgl from "mapbox-gl";
+import { ArrowLeft, Crosshair, Flag, LocateOff, MessageCircle, Share2, UserRound, WifiOff } from "lucide-react";
+import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { getDeviceId, getMapboxToken, getProfile, getPref, setPref, setPendingRoom } from "@/lib/device";
-import { useGeolocation, GeoSample } from "@/hooks/useGeolocation";
+import { useGeolocation } from "@/hooks/useGeolocation";
 import { useRoomMembers } from "@/hooks/useRoomMembers";
 import { useRoom } from "@/hooks/useRoom";
-const LiveMap = lazy(() => import("@/components/LiveMap").then((module) => ({ default: module.LiveMap })));
-import { MapboxTokenPrompt } from "@/components/MapboxTokenPrompt";
-import { DestinationDialog } from "@/components/DestinationDialog";
-import { StopsDialog } from "@/components/StopsDialog";
-import { QuickChatDialog } from "@/components/QuickChatDialog";
-import { LeaderboardDialog } from "@/components/LeaderboardDialog";
-import { OptimizeStopsDialog } from "@/components/OptimizeStopsDialog";
 import { useRoomMessages } from "@/hooks/useRoomMessages";
 import { useAuth } from "@/hooks/useAuth";
-import { ProfileDialog } from "@/components/ProfileDialog";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { Button } from "@/components/ui/button";
-import { TripSummaryDialog, type CompletedTrip } from "@/components/TripSummaryDialog";
-import { DriveDock } from "@/components/DriveDock";
-import { DriveVoiceMessages } from "@/components/DriveVoiceMessages";
-import { DriveMemberList } from "@/components/DriveMemberList";
-import { tripPresentation } from "@/lib/drive-view";
-import { messageBubbles, shouldNotifyMessage } from "@/lib/room-chat";
-import { ArrowLeft, Crosshair, Users, Copy, Flag, Share2, Layers, WifiOff, Bell, LocateOff, Box, Sparkles, MessageCircle, Trophy, MoreHorizontal, UserRound, X, Mic } from "lucide-react";
-import { toast } from "sonner";
-import { positionFreshness, writeIntervalMs, convertSpeed, speedUnitLabel } from "@/lib/geo";
-import { useSettings, getSettings } from "@/lib/settings";
-import type { RouteInfo, MapStyleKey } from "@/components/LiveMap";
 import { useWakeLock } from "@/hooks/useWakeLock";
 import { useOnline } from "@/hooks/useOnline";
+import { useNow } from "@/hooks/useNow";
+import { useCameraPadding } from "@/hooks/useCameraPadding";
 import { useRoomNotifications } from "@/hooks/useRoomNotifications";
-import { SettingsDialog } from "@/components/SettingsDialog";
-import mapboxgl from "mapbox-gl";
-import { InviteDialog } from "@/components/InviteDialog";
-import { nextManeuver, externalNavUrl, isNightHour, canResumeTrip, type ActiveTrip } from "@/lib/navigation";
-import { QrCode, Navigation, LogOut, Lock, Unlock, UserMinus } from "lucide-react";
-import { addTripSample, createTripProgress, restoreTripProgress, summarizeTripProgress } from "@/lib/trip-session";
-import { memberPositionUpdate } from "@/lib/member-position";
+import { useTripRecorder } from "@/hooks/useTripRecorder";
+import { useRouteEditing } from "@/hooks/useRouteEditing";
+import { Button } from "@/components/ui/button";
+import { MapboxTokenPrompt } from "@/components/MapboxTokenPrompt";
+import { QuickChatDialog } from "@/components/QuickChatDialog";
+import { TripSummaryDialog } from "@/components/TripSummaryDialog";
+import { DriveDock } from "@/components/DriveDock";
+import { DriveMenu } from "@/components/DriveMenu";
+import { DriveMessageNotice } from "@/components/DriveMessageNotice";
+import { DriveVoiceMessages } from "@/components/DriveVoiceMessages";
+import { DriveMemberList } from "@/components/DriveMemberList";
+import type { RouteInfo, MapStyleKey } from "@/components/LiveMap";
+import { tripPresentation } from "@/lib/drive-view";
+import { messageBubbles, shouldNotifyMessage } from "@/lib/room-chat";
+import { positionFreshness } from "@/lib/geo";
+import { useSettings, getSettings } from "@/lib/settings";
+import { nextManeuver, externalNavUrl, isNightHour } from "@/lib/navigation";
 
-const ACTIVE_TRIP_KEY = "activeTrip";
+const LiveMap = lazy(() => import("@/components/LiveMap").then((m) => ({ default: m.LiveMap })));
+// Secondary panels load the first time they are opened.
+const DestinationDialog = lazy(() => import("@/components/DestinationDialog").then((m) => ({ default: m.DestinationDialog })));
+const StopsDialog = lazy(() => import("@/components/StopsDialog").then((m) => ({ default: m.StopsDialog })));
+const OptimizeStopsDialog = lazy(() => import("@/components/OptimizeStopsDialog").then((m) => ({ default: m.OptimizeStopsDialog })));
+const LeaderboardDialog = lazy(() => import("@/components/LeaderboardDialog").then((m) => ({ default: m.LeaderboardDialog })));
+const ProfileDialog = lazy(() => import("@/components/ProfileDialog").then((m) => ({ default: m.ProfileDialog })));
+const SettingsDialog = lazy(() => import("@/components/SettingsDialog").then((m) => ({ default: m.SettingsDialog })));
+const InviteDialog = lazy(() => import("@/components/InviteDialog").then((m) => ({ default: m.InviteDialog })));
+
+type Panel = "route" | "stops" | "chat" | "board" | "optimize" | "profile" | "settings" | "invite";
+const LIVE_WINDOW_MS = 120_000;
 
 export default function Drive() {
   const { code } = useParams<{ code: string }>();
   const navigate = useNavigate();
   const profile = getProfile();
   const deviceId = getDeviceId();
+  const { session } = useAuth();
+  const userId = session?.user.id ?? null;
+  const { settings } = useSettings();
+  const online = useOnline();
+  const now = useNow(5000);
 
   const [token, setToken] = useState<string | null>(getMapboxToken());
-  const dockRef = useRef<HTMLDivElement>(null);
-  const headerRef = useRef<HTMLDivElement>(null);
-  const [cameraPadding, setCameraPadding] = useState({ top: 88, bottom: 220, left: 24, right: 24 });
-  useEffect(() => {
-    const measure = () => setCameraPadding({ top: (headerRef.current?.offsetHeight ?? 72) + 12, bottom: (dockRef.current?.offsetHeight ?? 204) + 16, left: 24, right: 24 });
-    const observer = new ResizeObserver(measure);
-    if (dockRef.current) observer.observe(dockRef.current);
-    if (headerRef.current) observer.observe(headerRef.current);
-    window.addEventListener("resize", measure);
-    measure();
-    return () => { observer.disconnect(); window.removeEventListener("resize", measure); };
-  }, [token]);
+  const { dockRef, headerRef, cameraPadding } = useCameraPadding(token);
   const [roomId, setRoomId] = useState<string | null>(null);
   const [memberId, setMemberId] = useState<string | null>(null);
-  const [isDriving, setIsDriving] = useState(false);
-  const drivingRef = useRef(false);
-  const transitionRef = useRef(false);
-  const [summary, setSummary] = useState<CompletedTrip | null>(null);
-  const [now, setNow] = useState(Date.now);
-  useEffect(() => {
-    const tick = window.setInterval(() => setNow(Date.now()), 5000);
-    const refresh = () => setNow(Date.now());
-    document.addEventListener("visibilitychange", refresh);
-    return () => { clearInterval(tick); document.removeEventListener("visibilitychange", refresh); };
-  }, []);
-  const { settings } = useSettings();
   const [followSelf, setFollowSelf] = useState(() => getSettings().followSelfDefault);
-  const [destDialogOpen, setDestDialogOpen] = useState(false);
   const [routes, setRoutes] = useState<RouteInfo[]>([]);
   const mapRef = useRef<mapboxgl.Map | null>(null);
   const [mapStyle, setMapStyle] = useState<MapStyleKey>(getPref("mapStyle", "dark"));
   const [tilted, setTilted] = useState<boolean>(getPref("tilted", false));
   const [sheetOpen, setSheetOpen] = useState(false);
-  const [settingsOpen, setSettingsOpen] = useState(false);
   const [hideSpeed, setHideSpeed] = useState<boolean>(getPref("hideSpeed", false));
   const [speedLimit, setSpeedLimit] = useState<number | null>(getPref("speedLimit", null));
-  const online = useOnline();
+  const [, setProfileTick] = useState(0);
+
+  // One secondary panel at a time; each is mounted from its first opening on.
+  const [panel, setPanel] = useState<Panel | null>(null);
+  const openedRef = useRef(new Set<Panel>());
+  if (panel) openedRef.current.add(panel);
+  const panelProps = (key: Panel) => ({
+    open: panel === key,
+    onOpenChange: (open: boolean) => setPanel((current) => (open ? key : current === key ? null : current)),
+  });
+  const deferred = (key: Panel, node: ReactNode) => openedRef.current.has(key) ? <Suspense fallback={null}>{node}</Suspense> : null;
 
   const room = useRoom(roomId);
   const destination = room?.dest_lat != null && room?.dest_lng != null
     ? { lat: room.dest_lat, lng: room.dest_lng, label: room.dest_label }
     : null;
-
-  // Trip recording state
-  const tripIdRef = useRef<string | null>(null);
-  const tripProgressRef = useRef(createTripProgress(0));
-
+  const waypoints = room?.waypoints ?? [];
   const { members } = useRoomMembers(roomId);
+  const me = useMemo(() => members.find((m) => m.device_id === deviceId), [members, deviceId]);
+  const others = useMemo(() => members.filter((m) => m.device_id !== deviceId), [members, deviceId]);
+  const sortedMembers = useMemo(() => [...members].sort((a, b) => (b.speed_kmh ?? 0) - (a.speed_kmh ?? 0)), [members]);
+  const myRoute = routes.find((r) => r.memberId === me?.id);
 
   // Resolve room + ensure member row exists
   useEffect(() => {
@@ -127,296 +121,37 @@ export default function Drive() {
     })();
   }, [code, deviceId, navigate, profile.nickname, profile.color]);
 
-  // Receive geolocation samples; throttle DB writes
-  const lastWriteRef = useRef<number>(0);
-  const pointBufferRef = useRef<{ trip_id: string; lat: number; lng: number; speed_kmh: number }[]>([]);
-  const lastMoveRef = useRef<number>(Date.now());
-  const overLimitRef = useRef(false);
-  const hideSpeedRef = useRef(hideSpeed);
-  hideSpeedRef.current = hideSpeed;
-  const speedLimitRef = useRef(speedLimit);
-  speedLimitRef.current = speedLimit;
-  const roadLimitRef = useRef<number | null>(null);
-  const activeSavedRef = useRef(0);
-
-  const saveActiveTrip = useCallback(() => {
-    if (!code) return;
-    const progress = tripProgressRef.current;
-    const t: ActiveTrip = { code, tripId: tripIdRef.current, startedAt: progress.startedAt, savedAt: Date.now(),
-      distanceM: progress.distanceM, maxKmh: progress.maxSpeedKmh, speedSum: progress.speedSum, samples: progress.samples };
-    setPref(ACTIVE_TRIP_KEY, t);
-  }, [code]);
-
-  const flushPoints = useCallback(async () => {
-    const batch = pointBufferRef.current;
-    if (batch.length === 0) return;
-    pointBufferRef.current = [];
-    const { error } = await supabase.from("trip_points").insert(batch);
-    if (error) pointBufferRef.current = [...batch, ...pointBufferRef.current]; // retry later
-  }, []);
-
-  const onSample = useCallback(async (s: GeoSample) => {
-    if (!memberId || !drivingRef.current) return;
-
-    const cfg = getSettings();
-    if (s.speedKmh >= cfg.stationaryKmh) lastMoveRef.current = Date.now();
-
-    // Speed alert
-    const road = cfg.speedLimitAlert ? roadLimitRef.current : null;
-    const limit = speedLimitRef.current != null && road != null ? Math.min(speedLimitRef.current, road) : speedLimitRef.current ?? road;
-    if (limit) {
-      if (s.speedKmh > limit && !overLimitRef.current) {
-        overLimitRef.current = true;
-        toast.warning(`Ai depășit ${Math.round(convertSpeed(limit, cfg.units))} ${speedUnitLabel(cfg.units)}`);
-        if (cfg.alertVibrate) navigator.vibrate?.([200, 100, 200]);
-        if (cfg.alertSound) beep();
-      } else if (s.speedKmh < limit - 5) overLimitRef.current = false;
-    }
-
-    // Trip tracking
-    if (drivingRef.current) {
-      tripProgressRef.current = addTripSample(tripProgressRef.current, s);
-      if (tripIdRef.current) pointBufferRef.current.push({ trip_id: tripIdRef.current, lat: s.lat, lng: s.lng, speed_kmh: s.speedKmh });
-      if (Date.now() - activeSavedRef.current > 5000) { activeSavedRef.current = Date.now(); saveActiveTrip(); }
-    }
-
-    // Adaptive write interval: rarer when stopped
-    const now = Date.now();
-    if (now - lastWriteRef.current < writeIntervalMs(s.speedKmh, cfg.writeIntervalS ? cfg.writeIntervalS * 1000 : null, cfg.stationaryKmh)) return;
-    if (!navigator.onLine) return;
-    lastWriteRef.current = now;
-
-    await supabase.from("members").update(memberPositionUpdate(s, cfg, hideSpeedRef.current)).eq("id", memberId);
-  }, [memberId, saveActiveTrip]);
-
-  // Flush trip points every 10s while driving
-  useEffect(() => {
-    if (!isDriving) return;
-    const id = window.setInterval(flushPoints, 10000);
-    return () => window.clearInterval(id);
-  }, [isDriving, flushPoints]);
-
-  // Persist buffered trip data before mobile browsers suspend or close the page.
-  useEffect(() => {
-    if (!isDriving) return;
-    const persist = () => {
-      saveActiveTrip();
-      void flushPoints();
-    };
-    const onVisibility = () => {
-      if (document.visibilityState === "hidden") persist();
-    };
-    document.addEventListener("visibilitychange", onVisibility);
-    window.addEventListener("pagehide", persist);
-    return () => {
-      document.removeEventListener("visibilitychange", onVisibility);
-      window.removeEventListener("pagehide", persist);
-    };
-  }, [isDriving, saveActiveTrip, flushPoints]);
+  const trip = useTripRecorder({
+    code, roomId, memberId, deviceId, nickname: profile.nickname, hideSpeed, speedLimit,
+    roadLimitKmh: myRoute?.speedLimitKmh ?? null,
+    countLiveOthers: () => others.filter((o) => o.is_driving && Date.now() - new Date(o.last_update).getTime() < LIVE_WINDOW_MS).length,
+    onDrivingChange: (driving) => setSheetOpen(tripPresentation(driving).groupExpanded),
+  });
+  const { isDriving } = trip;
 
   useWakeLock(isDriving && settings.keepScreenOn);
-
   const { error: geoError } = useGeolocation({
     enabled: isDriving && !!memberId,
-    onSample,
+    onSample: trip.onSample,
     precisionMode: settings.precisionMode,
     maxAccuracyM: settings.maxAccuracyM,
     smoothing: settings.smoothing,
     stationaryKmh: settings.stationaryKmh,
+    background: settings.backgroundTracking,
   });
 
-  // Mark inactive on stop / unmount
-  useEffect(() => {
-    return () => {
-      if (memberId) {
-        supabase.from("members").update({ is_driving: false }).eq("id", memberId);
-      }
-    };
-  }, [memberId]);
+  const { messages, sendMessage, sendVoice, sending, notification, dismissNotification } = useRoomMessages(roomId, userId, isDriving);
+  const bubbles = useMemo(() => messageBubbles(isDriving ? messages.filter((m) => m.user_id === userId || shouldNotifyMessage(m, userId, true, settings)) : messages, now), [messages, now, isDriving, settings, userId]);
+  const visibleNotification = notification && shouldNotifyMessage(notification, userId, isDriving, settings) ? notification : null;
+  const hasQueuedMessage = messages.some((message) => message.deliveryStatus === "queued");
 
-  const [stopsOpen, setStopsOpen] = useState(false);
-  const [chatOpen, setChatOpen] = useState(false);
-  const [boardOpen, setBoardOpen] = useState(false);
-  const [optimizeOpen, setOptimizeOpen] = useState(false);
-  const [profileOpen, setProfileOpen] = useState(false);
-  const [, setProfileTick] = useState(0);
-  const { session } = useAuth();
-  const { messages, sendMessage, sendVoice, sending, notification, dismissNotification } = useRoomMessages(roomId, session?.user.id ?? null, isDriving);
-  const bubbles = useMemo(() => messageBubbles(isDriving ? messages.filter(m => m.user_id === session?.user.id || shouldNotifyMessage(m, session?.user.id ?? null, true, settings)) : messages, now), [messages, now, isDriving, settings, session?.user.id]);
-  const visibleNotification = notification && shouldNotifyMessage(notification, session?.user.id ?? null, isDriving, settings) ? notification : null;
-  const queuedMessage = messages.find(message => message.deliveryStatus === "queued");
-  const waypoints = room?.waypoints ?? [];
-  const changedBy = () => ({ route_changed_by: session?.user.id ?? null, route_changed_by_name: profile.nickname });
-  const isOrganizer = !!room?.created_by && room.created_by === session?.user.id;
-  const routeBlocked = () => {
-    if (room?.route_locked && !isOrganizer) { toast.error("Traseul este blocat de organizator"); return true; }
-    return false;
-  };
-  const toggleRouteLock = async () => {
-    if (!roomId || !isOrganizer) return;
-    const next = !room?.route_locked;
-    const { error } = await supabase.from("rooms").update({ route_locked: next }).eq("id", roomId);
-    if (error) toast.error("Nu s-a putut schimba blocarea");
-    else toast.success(next ? "Traseu blocat — doar tu îl poți schimba" : "Traseu deblocat pentru toți");
-  };
-  const removeMember = async (id: string, name: string) => {
-    if (!confirm(`Scoți pe ${name} din cameră? Nu va mai putea reintra.`)) return;
-    const { error } = await supabase.rpc("remove_room_member", { _member_id: id });
-    if (error) toast.error("Nu s-a putut scoate membrul");
-    else toast.success(`${name} a fost scos din cameră`);
-  };
-  const saveWaypoints = async (next: typeof waypoints, kind: string) => {
-    if (!roomId || routeBlocked()) return false;
-    const { error } = await supabase.from("rooms").update({
-      waypoints: next as unknown as Json, ...changedBy(), route_change_kind: kind,
-    }).eq("id", roomId);
-    if (error) { toast.error("Nu s-a putut salva oprirea"); return false; }
-    return true;
-  };
+  const route = useRouteEditing(room, roomId, userId, profile.nickname);
+  const setDestinationRef = useRef(route.setDestination);
+  setDestinationRef.current = route.setDestination;
+  const handleLongPress = useCallback((lat: number, lng: number) => {
+    void setDestinationRef.current(lat, lng, `Punct (${lat.toFixed(4)}, ${lng.toFixed(4)})`);
+  }, []);
 
-  // Notify when someone else changes the route
-  const routeSigRef = useRef<string | null>(null);
-  useEffect(() => {
-    if (!room) return;
-    const sig = JSON.stringify([room.dest_lat, room.dest_lng, room.waypoints]);
-    const prev = routeSigRef.current;
-    routeSigRef.current = sig;
-    if (prev === null || prev === sig) return;
-    if (!room.route_changed_by || room.route_changed_by === session?.user.id) return;
-    if (!getSettings().notifyRouteChanges) return;
-    const who = room.route_changed_by_name ?? "Cineva";
-    const msg: Record<string, string> = {
-      reorder: `${who} a aplicat o ordine nouă a opririlor`,
-      waypoint_add: `${who} a adăugat o oprire pe traseu`,
-      waypoint_remove: `${who} a eliminat o oprire de pe traseu`,
-      destination: `${who} a schimbat destinația: ${room.dest_label ?? ""}`,
-      destination_clear: `${who} a șters destinația`,
-    };
-    toast(`🗺️ ${msg[room.route_change_kind ?? ""] ?? `${who} a modificat traseul`}`);
-    navigator.vibrate?.(150);
-  }, [room, session?.user.id]);
-  const me = useMemo(() => members.find((m) => m.device_id === deviceId), [members, deviceId]);
-  const others = useMemo(() => members.filter((m) => m.device_id !== deviceId), [members, deviceId]);
-  const sortedMembers = useMemo(() => {
-    return [...members].sort((a, b) => (b.speed_kmh ?? 0) - (a.speed_kmh ?? 0));
-  }, [members]);
-
-  const startDrive = async () => {
-    if (!memberId || drivingRef.current || transitionRef.current) return;
-    transitionRef.current = true;
-    setSummary(null);
-    tripProgressRef.current = createTripProgress(Date.now());
-    lastMoveRef.current = Date.now();
-    pointBufferRef.current = [];
-    const { data } = getSettings().saveHistory
-      ? await supabase.from("trips").insert({
-          device_id: deviceId,
-          nickname: profile.nickname,
-          room_id: roomId,
-        }).select("id").single()
-      : { data: null };
-    if (data) tripIdRef.current = data.id;
-    else if (getSettings().saveHistory) toast.error("Istoricul nu a putut fi pornit; vei primi totuși rezumatul cursei.");
-    tripProgressRef.current.startedAt = Date.now();
-    drivingRef.current = true;
-    transitionRef.current = false;
-    saveActiveTrip();
-    setIsDriving(true);
-    setSheetOpen(tripPresentation(true).groupExpanded);
-    toast.success("Cursă pornită");
-    const liveNow = others.filter((o) => o.is_driving && Date.now() - new Date(o.last_update).getTime() < 120_000).length;
-    if (!data && liveNow >= 1) window.__lovableEvents?.track?.("project.shared_ride_started", { live_members: liveNow + 1 });
-    // Shared ride: this driver went live while others in the room were already live (they are the 2nd+ member)
-    const liveOthers = others.filter((o) => o.is_driving && Date.now() - new Date(o.last_update).getTime() < 120_000).length;
-    if (data && liveOthers >= 1) {
-      window.__lovableEvents?.track?.("project.shared_ride_started", { live_members: liveOthers + 1 });
-    }
-  };
-
-  const stopDrive = async () => {
-    if (!drivingRef.current || transitionRef.current) return;
-    transitionRef.current = true;
-    drivingRef.current = false;
-    setPref(ACTIVE_TRIP_KEY, null);
-    const endedAt = Date.now();
-    const progress = tripProgressRef.current;
-    const totals = summarizeTripProgress(progress, endedAt);
-    const tripId = tripIdRef.current;
-    tripIdRef.current = null;
-    setIsDriving(false);
-    setSheetOpen(tripPresentation(false).groupExpanded);
-    let saved = false;
-    let saveFailed = getSettings().saveHistory && !tripId;
-    try {
-      await flushPoints();
-      if (memberId) {
-        const { error } = await supabase.from("members").update(
-          getSettings().hideWhenStopped ? { is_driving: false, lat: null, lng: null, speed_kmh: null } : { is_driving: false },
-        ).eq("id", memberId);
-        if (error) toast.error("Oprirea nu a putut fi transmisă prietenilor. Poziția ta va fi marcată ca învechită.");
-      }
-      if (tripId) {
-        const { error } = await supabase.from("trips").update({
-          ended_at: new Date(endedAt).toISOString(),
-          distance_m: totals.distanceM,
-          max_speed_kmh: totals.maxSpeedKmh,
-          avg_speed_kmh: totals.avgSpeedKmh,
-          duration_s: totals.durationS,
-        }).eq("id", tripId);
-        saved = !error;
-        saveFailed = !!error || pointBufferRef.current.length > 0;
-      }
-    } catch {
-      saveFailed = !!tripId || getSettings().saveHistory;
-    } finally {
-      setSummary({ ...totals, saved, saveFailed });
-      transitionRef.current = false;
-    }
-  };
-
-  // Auto-stop after 10 minutes without movement
-  useEffect(() => {
-    if (!isDriving) return;
-    const id = window.setInterval(() => {
-      const min = getSettings().autoStopMin;
-      if (min != null && Date.now() - lastMoveRef.current > min * 60_000) {
-        toast.info(`Cursa s-a oprit automat după ${min} minute fără mișcare`);
-        stopDriveRef.current?.();
-      }
-    }, 30000);
-    return () => window.clearInterval(id);
-  }, [isDriving]);
-  const stopDriveRef = useRef<() => void>();
-  stopDriveRef.current = stopDrive;
-
-  // Offer to continue a trip that was interrupted by closing the app.
-  const resumeOfferedRef = useRef(false);
-  useEffect(() => {
-    if (!memberId || !code || resumeOfferedRef.current) return;
-    resumeOfferedRef.current = true;
-    const saved = getPref<ActiveTrip | null>(ACTIVE_TRIP_KEY, null);
-    if (!saved) return;
-    if (!canResumeTrip(saved, code, Date.now())) { if (saved.code === code) setPref(ACTIVE_TRIP_KEY, null); return; }
-    toast("Ai o cursă întreruptă", {
-      description: "Aplicația s-a închis în timpul cursei.",
-      duration: 20000,
-      action: { label: "Continuă cursa", onClick: () => {
-        if (drivingRef.current) return;
-        tripIdRef.current = saved.tripId;
-        tripProgressRef.current = restoreTripProgress(saved);
-        lastMoveRef.current = Date.now();
-        pointBufferRef.current = [];
-        drivingRef.current = true;
-        setIsDriving(true);
-        setSheetOpen(tripPresentation(true).groupExpanded);
-        toast.success("Cursa continuă");
-      } },
-      cancel: { label: "Renunță", onClick: () => setPref(ACTIVE_TRIP_KEY, null) },
-    });
-  }, [memberId, code]);
-
-  const myRoute = routes.find((r) => r.memberId === me?.id);
-  roadLimitRef.current = myRoute?.speedLimitKmh ?? null;
   const maneuver = isDriving && settings.showDirections && myRoute?.steps && me?.lat != null && me?.lng != null
     ? nextManeuver(myRoute.steps, { lat: me.lat, lng: me.lng }) : null;
   const effectiveStyle: MapStyleKey = settings.autoNightMap && mapStyle === "navigation" && !isNightHour(new Date(now)) ? "day" : mapStyle;
@@ -432,18 +167,6 @@ export default function Drive() {
     window.speechSynthesis.speak(u);
   }, [visibleNotification, isDriving, settings.speakMessages]);
 
-  const [inviteOpen, setInviteOpen] = useState(false);
-  const openExternal = (app: "google" | "waze") => {
-    if (!destination) return;
-    window.open(externalNavUrl(app, destination, waypoints), "_blank", "noopener");
-  };
-  const leaveRoom = async () => {
-    if (drivingRef.current) { toast.error("Oprește cursa înainte să ieși din cameră."); return; }
-    if (!confirm("Ieși din această cameră? Prietenii nu te vor mai vedea pe hartă.")) return;
-    if (memberId) await supabase.from("members").delete().eq("id", memberId);
-    navigate("/rooms");
-  };
-
   useRoomNotifications(members, deviceId, destination, {
     arrivalRadiusM: settings.arrivalRadiusM,
     notifyArrivals: settings.notifyArrivals,
@@ -451,17 +174,44 @@ export default function Drive() {
     waypoints,
   });
 
-  // Detect being removed by the organizer
+  const openExternal = (app: "google" | "waze") => {
+    if (!destination) return;
+    window.open(externalNavUrl(app, destination, waypoints), "_blank", "noopener");
+  };
+
+  // Leaving, deleting, and noticing that this member is no longer in the room
+  const leavingRef = useRef(false);
+  const leaveRoom = async () => {
+    if (trip.drivingRef.current) { toast.error("Oprește cursa înainte să ieși din cameră."); return; }
+    if (!confirm("Ieși din această cameră? Prietenii nu te vor mai vedea pe hartă.")) return;
+    leavingRef.current = true;
+    if (memberId) await supabase.from("members").delete().eq("id", memberId);
+    navigate("/rooms");
+  };
+  const deleteRoom = async () => {
+    if (!roomId || !route.isOrganizer) return;
+    if (trip.drivingRef.current) { toast.error("Oprește cursa înainte să ștergi camera."); return; }
+    if (!confirm("Ștergi camera pentru toți? Membrii și mesajele ei dispar; cursele salvate rămân în istoric.")) return;
+    leavingRef.current = true;
+    const { error } = await supabase.from("rooms").delete().eq("id", roomId);
+    if (error) { leavingRef.current = false; toast.error("Camera nu a putut fi ștearsă"); return; }
+    toast.success("Cameră ștearsă");
+    navigate("/rooms", { replace: true });
+  };
   const wasMemberRef = useRef(false);
   useEffect(() => {
     if (!memberId) return;
-    const present = members.some((m) => m.id === memberId);
-    if (present) wasMemberRef.current = true;
-    else if (wasMemberRef.current && members.length > 0) {
+    if (members.some((m) => m.id === memberId)) { wasMemberRef.current = true; return; }
+    if (!wasMemberRef.current || leavingRef.current) return;
+    let cancelled = false;
+    // Confirm with the server before leaving the screen: the list can be briefly incomplete.
+    supabase.from("members").select("id").eq("id", memberId).maybeSingle().then(({ data, error }) => {
+      if (cancelled || error || data || leavingRef.current) return;
       wasMemberRef.current = false;
-      toast.error("Organizatorul te-a scos din cameră");
+      toast.error("Nu mai ești în această cameră: ai fost scos sau camera a fost ștearsă.");
       navigate("/rooms", { replace: true });
-    }
+    });
+    return () => { cancelled = true; };
   }, [members, memberId, navigate]);
 
   const focusMember = (m: typeof members[number]) => {
@@ -481,6 +231,12 @@ export default function Drive() {
     toast.success("Link copiat");
   };
 
+  const copyCode = () => {
+    if (!code) return;
+    navigator.clipboard.writeText(code);
+    toast.success("Cod copiat");
+  };
+
   const cycleStyle = () => {
     const order: MapStyleKey[] = ["dark", "navigation", "satellite"];
     const next = order[(order.indexOf(mapStyle) + 1) % order.length];
@@ -493,16 +249,12 @@ export default function Drive() {
   const fitAll = () => {
     const map = mapRef.current;
     if (!map) return;
-    const valid = members.filter((m) => m.lat != null && m.lng != null);
-    if (valid.length === 0) return;
-    if (valid.length === 1) {
-      const first = valid[0];
-      if (first.lng != null && first.lat != null) map.easeTo({ center: [first.lng, first.lat], zoom: 14 });
-      return;
-    }
-    const bounds = new mapboxgl.LngLatBounds();
-    valid.forEach((m) => { if (m.lng != null && m.lat != null) bounds.extend([m.lng, m.lat]); });
-    map.fitBounds(bounds, { padding: cameraPadding, maxZoom: 15, duration: 600 });
+    const points = members.flatMap((m) => (m.lat != null && m.lng != null ? [[m.lng, m.lat] as [number, number]] : []));
+    if (points.length === 0) return;
+    if (points.length === 1) { map.easeTo({ center: points[0], zoom: 14 }); return; }
+    const lngs = points.map((p) => p[0]);
+    const lats = points.map((p) => p[1]);
+    map.fitBounds([[Math.min(...lngs), Math.min(...lats)], [Math.max(...lngs), Math.max(...lats)]], { padding: cameraPadding, maxZoom: 15, duration: 600 });
     setFollowSelf(false);
   };
 
@@ -513,52 +265,19 @@ export default function Drive() {
     map.easeTo({ center: [me.lng, me.lat], zoom: 15 });
   };
 
-  const copyCode = () => {
-    if (!code) return;
-    navigator.clipboard.writeText(code);
-    toast.success("Cod copiat");
-  };
-
-  const setDestination = async (lat: number, lng: number, label: string) => {
-    if (!roomId || routeBlocked()) return;
-    const { error } = await supabase.from("rooms").update({
-      dest_lat: lat,
-      dest_lng: lng,
-      dest_label: label,
-      dest_set_by: profile.nickname,
-      ...changedBy(), route_change_kind: "destination",
-      dest_updated_at: new Date().toISOString(),
-    }).eq("id", roomId);
-    if (error) toast.error("Nu s-a putut salva destinația");
-    else toast.success("Destinație setată");
-  };
-
-  const clearDestination = async () => {
-    if (!roomId || routeBlocked()) return;
-    await supabase.from("rooms").update({
-      dest_lat: null, dest_lng: null, dest_label: null,
-      dest_set_by: null, dest_updated_at: new Date().toISOString(),
-      waypoints: [], ...changedBy(), route_change_kind: "destination_clear",
-    }).eq("id", roomId);
-    toast.success("Destinație ștearsă");
-  };
-
-  const handleLongPress = useCallback((lat: number, lng: number) => {
-    setDestination(lat, lng, `Punct (${lat.toFixed(4)}, ${lng.toFixed(4)})`);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [roomId, profile.nickname, room?.route_locked, isOrganizer]);
-
   const startDistRef = useRef<Record<string, { key: string; d: number }>>({});
-  const progressFor = (memberId: string, dist: number | null) => {
+  const progressFor = (id: string, dist: number | null) => {
     if (dist == null || !destination) return null;
     const key = `${destination.lat},${destination.lng}`;
-    const s0 = startDistRef.current[memberId];
-    if (!s0 || s0.key !== key || dist > s0.d) startDistRef.current[memberId] = { key, d: Math.max(dist, 1) };
-    const d0 = startDistRef.current[memberId].d;
-    return Math.min(1, Math.max(0, 1 - dist / d0));
+    const s0 = startDistRef.current[id];
+    if (!s0 || s0.key !== key || dist > s0.d) startDistRef.current[id] = { key, d: Math.max(dist, 1) };
+    return Math.min(1, Math.max(0, 1 - dist / startDistRef.current[id].d));
   };
 
   if (!token) return <MapboxTokenPrompt onSaved={() => setToken(getMapboxToken())} />;
+
+  const voiceControls = <DriveVoiceMessages messages={messages} selfUserId={userId} disabled={!roomId} sending={sending} onSend={(blob, duration) => sendVoice(blob, duration, profile.nickname)} />;
+  const selfStale = !me || positionFreshness(me.last_update, me.lat != null && me.lng != null, now).stale;
 
   return (
     <div className="relative h-dvh w-full overflow-hidden">
@@ -591,40 +310,15 @@ export default function Drive() {
             <div className="min-w-0 pr-2"><p className="text-xs font-bold">Drive Together</p><p className="text-[10px] text-muted-foreground">{isDriving ? "Cursă în desfășurare" : "Pregătit de plecare"}</p></div>
           </div>
           <div className="map-header flex items-center gap-1 p-1">
-            {!isDriving && <Button size="icon" variant="ghost" onClick={() => setProfileOpen(true)} aria-label="Profilul tău" title="Profilul tău"><UserRound /></Button>}
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild><Button size="icon" variant="ghost" aria-label="Mai mult" title="Mai mult"><MoreHorizontal /></Button></DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-60">
-                <DropdownMenuItem onClick={() => setDestDialogOpen(true)}><Flag /> Traseu</DropdownMenuItem>
-                {destination && <DropdownMenuItem onClick={() => openExternal("google")}><Navigation /> Deschide în Google Maps</DropdownMenuItem>}
-                {destination && <DropdownMenuItem onClick={() => openExternal("waze")}><Navigation /> Deschide în Waze</DropdownMenuItem>}
-                <DropdownMenuItem onClick={fitAll}><Users /> Vezi tot grupul</DropdownMenuItem>
-                <DropdownMenuItem onClick={cycleStyle}><Layers /> Schimbă stilul hărții</DropdownMenuItem>
-                <DropdownMenuItem onClick={toggleTilt}><Box /> Vedere 3D {tilted ? "· pornită" : "· oprită"}</DropdownMenuItem>
-                {isOrganizer && <>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuLabel className="text-xs text-muted-foreground">Organizator</DropdownMenuLabel>
-                  <DropdownMenuItem onClick={toggleRouteLock}>{room?.route_locked ? <Unlock /> : <Lock />} {room?.route_locked ? "Deblochează traseul" : "Blochează traseul"}</DropdownMenuItem>
-                  {others.length > 0 && <DropdownMenuSub>
-                    <DropdownMenuSubTrigger><UserMinus /> Scoate un membru</DropdownMenuSubTrigger>
-                    <DropdownMenuSubContent>
-                      {others.map((m) => <DropdownMenuItem key={m.id} onClick={() => removeMember(m.id, m.nickname)}>{m.nickname}</DropdownMenuItem>)}
-                    </DropdownMenuSubContent>
-                  </DropdownMenuSub>}
-                </>}
-                {!isOrganizer && room?.route_locked && <DropdownMenuLabel className="flex items-center gap-2 text-xs font-normal text-muted-foreground"><Lock className="h-3 w-3" /> Traseu blocat de organizator</DropdownMenuLabel>}
-                <DropdownMenuSeparator />
-                <DropdownMenuItem onClick={() => setStopsOpen(true)}><Sparkles /> Idei de opriri cu AI</DropdownMenuItem>
-                <DropdownMenuItem onClick={() => setBoardOpen(true)}><Trophy /> Clasament și curse comune</DropdownMenuItem>
-                <DropdownMenuItem onClick={() => setSettingsOpen(true)}><Bell /> Setări</DropdownMenuItem>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem onClick={() => setInviteOpen(true)}><QrCode /> Invită cu cod QR</DropdownMenuItem>
-                <DropdownMenuItem onClick={copyCode}><Copy /> Copiază codul camerei</DropdownMenuItem>
-                <DropdownMenuItem onClick={shareRoom}><Share2 /> Trimite link</DropdownMenuItem>
-                <DropdownMenuItem onClick={() => setProfileOpen(true)}><UserRound /> Profil și deconectare</DropdownMenuItem>
-                <DropdownMenuItem onClick={leaveRoom} className="text-destructive focus:text-destructive"><LogOut /> Ieși din cameră</DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
+            {!isDriving && <Button size="icon" variant="ghost" onClick={() => setPanel("profile")} aria-label="Profilul tău" title="Profilul tău"><UserRound /></Button>}
+            <DriveMenu
+              hasDestination={!!destination} tilted={tilted} isOrganizer={route.isOrganizer} routeLocked={!!room?.route_locked}
+              removable={others}
+              onRoute={() => setPanel("route")} onExternal={openExternal} onFitAll={fitAll} onCycleStyle={cycleStyle} onToggleTilt={toggleTilt}
+              onToggleLock={route.toggleRouteLock} onRemoveMember={route.removeMember} onDeleteRoom={deleteRoom}
+              onStops={() => setPanel("stops")} onBoard={() => setPanel("board")} onSettings={() => setPanel("settings")}
+              onInvite={() => setPanel("invite")} onCopy={copyCode} onShare={shareRoom} onProfile={() => setPanel("profile")} onLeave={leaveRoom}
+            />
           </div>
         </div>
         {(!online || geoError) && <div role="status" className="pointer-events-auto mx-3 mb-2 flex items-center gap-2 rounded-lg border border-destructive/40 bg-background/95 px-3 py-2 text-xs text-destructive">
@@ -635,26 +329,19 @@ export default function Drive() {
 
       {!isDriving && <div className="absolute right-3 flex flex-col gap-2" style={{ top: cameraPadding.top + 8 }}>
         <Button size="icon" variant="map" onClick={centerSelf} aria-label="Centrează pe mine" title="Centrează pe mine" className="h-12 w-12"><Crosshair /></Button>
-        <Button size="icon" variant={destination ? "default" : "map"} onClick={() => setDestDialogOpen(true)} aria-label="Traseu" title="Traseu" className="h-12 w-12"><Flag /></Button>
-        <Button size="icon" variant="map" onClick={() => setChatOpen(true)} aria-label="Mesaj rapid" title="Mesaj rapid" className="h-12 w-12"><MessageCircle /></Button>
+        <Button size="icon" variant={destination ? "default" : "map"} onClick={() => setPanel("route")} aria-label="Traseu" title="Traseu" className="h-12 w-12"><Flag /></Button>
+        <Button size="icon" variant="map" onClick={() => setPanel("chat")} aria-label="Mesaj rapid" title="Mesaj rapid" className="h-12 w-12"><MessageCircle /></Button>
       </div>}
 
       <div ref={dockRef} className="absolute inset-x-0 bottom-0">
-        <DriveDock driving={isDriving} speed={me?.speed_kmh ?? 0} hideSpeed={hideSpeed || (isDriving && (!me || positionFreshness(me.last_update, me.lat != null && me.lng != null, now).stale))} units={settings.units} startDisabled={!memberId}
+        <DriveDock driving={isDriving} speed={me?.speed_kmh ?? 0} hideSpeed={hideSpeed || (isDriving && selfStale)} units={settings.units} startDisabled={!memberId}
           destination={destination ? destination.label ?? "Punct ales" : null} nextStop={isDriving ? waypoints[0]?.label : undefined}
           route={myRoute} maneuver={maneuver} speedLimitKmh={settings.showSpeedLimit ? myRoute?.speedLimitKmh ?? null : null} code={code} count={members.length}
-          liveCount={members.filter(m => m.is_driving && !positionFreshness(m.last_update, m.lat != null && m.lng != null, now).stale).length}
-          expanded={sheetOpen} onExpand={() => setSheetOpen(!sheetOpen)} onStart={startDrive} onStop={stopDrive}
-          onCenter={centerSelf} onChat={() => setChatOpen(true)} onRoute={() => setDestDialogOpen(true)} onCopy={copyCode} onShare={shareRoom}
-          messageNotice={visibleNotification ? <div className="mb-3 flex items-center gap-3 border-l-2 border-primary bg-primary/10 px-3 py-2" role="status" aria-live="polite">
-            {visibleNotification.message_type === "voice" ? <Mic className="h-4 w-4 shrink-0 text-primary" /> : <MessageCircle className="h-4 w-4 shrink-0 text-primary" />}
-            <div className="min-w-0 flex-1"><p className="truncate text-xs font-semibold">{visibleNotification.nickname}</p><p className="line-clamp-2 break-words text-xs text-muted-foreground">{visibleNotification.message_type === "voice" ? `Mesaj vocal nou · ${visibleNotification.audio_duration_s} s` : visibleNotification.body}</p></div>
-            <Button variant="ghost" size="icon" onClick={dismissNotification} aria-label="Ascunde notificarea" title="Ascunde notificarea"><X /></Button>
-          </div> : queuedMessage ? <div className="mb-3 flex items-center gap-3 border-l-2 border-muted-foreground bg-muted/50 px-3 py-2" role="status" aria-live="polite">
-            <WifiOff className="h-4 w-4 shrink-0 text-muted-foreground" />
-            <p className="text-xs text-muted-foreground">Mesaj salvat local · se trimite la reconectare</p>
-          </div> : null}
-          voiceControls={<DriveVoiceMessages messages={messages} selfUserId={session?.user.id ?? null} disabled={!roomId} sending={sending} onSend={(blob, duration) => sendVoice(blob, duration, profile.nickname)} />}>
+          liveCount={members.filter((m) => m.is_driving && !positionFreshness(m.last_update, m.lat != null && m.lng != null, now).stale).length}
+          expanded={sheetOpen} onExpand={() => setSheetOpen(!sheetOpen)} onStart={trip.startDrive} onStop={trip.stopDrive}
+          onCenter={centerSelf} onChat={() => setPanel("chat")} onRoute={() => setPanel("route")} onCopy={copyCode} onShare={shareRoom}
+          messageNotice={visibleNotification || hasQueuedMessage ? <DriveMessageNotice notification={visibleNotification} queued={hasQueuedMessage} onDismiss={dismissNotification} /> : null}
+          voiceControls={voiceControls}>
           {others.length === 0 && <div className="flex items-center justify-between gap-3 py-2">
             <p className="text-xs text-muted-foreground">Ești singur în cameră.</p><Button size="sm" variant="secondary" onClick={shareRoom}><Share2 />Invită prieteni</Button>
           </div>}
@@ -662,71 +349,59 @@ export default function Drive() {
         </DriveDock>
       </div>
 
-      <TripSummaryDialog summary={summary} units={settings.units} onClose={() => setSummary(null)} />
+      <TripSummaryDialog summary={trip.summary} units={settings.units} onClose={trip.clearSummary} />
 
-      <DestinationDialog
-        open={destDialogOpen}
-        onOpenChange={setDestDialogOpen}
+      <QuickChatDialog {...panelProps("chat")} messages={messages} driving={isDriving}
+        selfUserId={userId} sending={sending} disabled={!roomId}
+        onSend={(body) => sendMessage(body, profile.nickname)}
+        voiceControls={voiceControls} />
+
+      {deferred("route", <DestinationDialog
+        {...panelProps("route")}
         token={token}
         proximity={me?.lat != null && me?.lng != null ? { lat: me.lat, lng: me.lng } : null}
         currentLabel={destination?.label}
-        onPick={(lat, lng, label) => setDestination(lat, lng, label)}
-        onClear={clearDestination}
+        onPick={(lat, lng, label) => route.setDestination(lat, lng, label)}
+        onClear={route.clearDestination}
         waypoints={waypoints}
         onAddWaypoint={async (lat, lng, label) => {
-          if (await saveWaypoints([...waypoints, { lat, lng, label }], "waypoint_add")) {
+          if (await route.saveWaypoints([...waypoints, { lat, lng, label }], "waypoint_add")) {
             toast.success("Oprire adăugată");
             window.__lovableEvents?.track?.("project.waypoint_added", { waypoint_count: waypoints.length + 1 });
           }
         }}
-        onRemoveWaypoint={(i) => saveWaypoints(waypoints.filter((_, j) => j !== i), "waypoint_remove")}
-        onOptimize={() => { setDestDialogOpen(false); setOptimizeOpen(true); }}
-        onRecommend={() => { setDestDialogOpen(false); setStopsOpen(true); }}
+        onRemoveWaypoint={(i) => route.saveWaypoints(waypoints.filter((_, j) => j !== i), "waypoint_remove")}
+        onOptimize={() => setPanel("optimize")}
+        onRecommend={() => setPanel("stops")}
         onReorder={(from, to) => {
           const next = [...waypoints];
           const [it] = next.splice(from, 1);
           next.splice(to, 0, it);
-          saveWaypoints(next, "reorder");
+          route.saveWaypoints(next, "reorder");
         }}
-      />
-
-      <QuickChatDialog open={chatOpen} onOpenChange={setChatOpen} messages={messages} driving={isDriving}
-        selfUserId={session?.user.id ?? null} sending={sending} disabled={!roomId}
-        onSend={(body) => sendMessage(body, profile.nickname)}
-        voiceControls={<DriveVoiceMessages messages={messages} selfUserId={session?.user.id ?? null} disabled={!roomId} sending={sending} onSend={(blob, duration) => sendVoice(blob, duration, profile.nickname)} />} />
-      <OptimizeStopsDialog
-        open={optimizeOpen}
-        onOpenChange={setOptimizeOpen}
+      />)}
+      {deferred("optimize", <OptimizeStopsDialog
+        {...panelProps("optimize")}
         destination={destination ? { lat: destination.lat, lng: destination.lng, label: destination.label ?? "Destinație" } : null}
         stops={waypoints}
         origin={me?.lat != null && me?.lng != null ? { lat: me.lat, lng: me.lng } : null}
         onApply={async (ordered) => {
-          if (await saveWaypoints(ordered, "reorder")) {
+          if (await route.saveWaypoints(ordered, "reorder")) {
             toast.success("Ordinea opririlor a fost actualizată");
             window.__lovableEvents?.track?.("project.stop_order_applied", { stop_count: ordered.length });
           }
         }}
-      />
-      <ProfileDialog
-        open={profileOpen}
-        onOpenChange={setProfileOpen}
-        email={session?.user.email}
-        memberId={memberId}
-        onSaved={() => setProfileTick((t) => t + 1)}
-      />
-      <LeaderboardDialog open={boardOpen} onOpenChange={setBoardOpen} roomId={roomId} />
-
-      <StopsDialog
-        open={stopsOpen}
-        onOpenChange={setStopsOpen}
+      />)}
+      {deferred("profile", <ProfileDialog {...panelProps("profile")} email={session?.user.email} memberId={memberId} onSaved={() => setProfileTick((t) => t + 1)} />)}
+      {deferred("board", <LeaderboardDialog {...panelProps("board")} roomId={roomId} />)}
+      {deferred("stops", <StopsDialog
+        {...panelProps("stops")}
         defaultDestination={destination?.label ?? undefined}
         origin={me?.lat != null && me?.lng != null ? `${me.lat.toFixed(4)}, ${me.lng.toFixed(4)}` : undefined}
-      />
-
-      {code && <InviteDialog open={inviteOpen} onOpenChange={setInviteOpen} code={code} onShare={shareRoom} onCopy={copyCode} />}
-      <SettingsDialog
-        open={settingsOpen}
-        onOpenChange={setSettingsOpen}
+      />)}
+      {code && deferred("invite", <InviteDialog {...panelProps("invite")} code={code} onShare={shareRoom} onCopy={copyCode} />)}
+      {deferred("settings", <SettingsDialog
+        {...panelProps("settings")}
         hideSpeed={hideSpeed}
         onHideSpeedChange={(v) => { setHideSpeed(v); setPref("hideSpeed", v); }}
         speedLimit={speedLimit}
@@ -735,21 +410,7 @@ export default function Drive() {
         onMapStyleChange={(v) => { setMapStyle(v); setPref("mapStyle", v); }}
         tilted={tilted}
         onTiltedChange={(v) => { setTilted(v); setPref("tilted", v); }}
-      />
+      />)}
     </div>
   );
-}
-
-function beep() {
-  try {
-    const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-    const ctx = new Ctx();
-    const o = ctx.createOscillator();
-    const g = ctx.createGain();
-    o.frequency.value = 880;
-    g.gain.value = 0.2;
-    o.connect(g); g.connect(ctx.destination);
-    o.start(); o.stop(ctx.currentTime + 0.35);
-    o.onended = () => ctx.close();
-  } catch { /* audio not available */ }
 }
